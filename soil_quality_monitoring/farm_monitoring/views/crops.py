@@ -14,7 +14,7 @@ class CropListView(LoginRequiredMixin, ListView):
     queryset = Crop.objects.filter(archived=False)
     context_object_name = 'crops'
     def get_queryset(self):
-        queryset = Crop.objects.filter(archived=False)
+        queryset = Crop.objects.filter(archived=False).order_by('pk')
         selected_category = self.request.GET.get('category', None)
         if selected_category:
             queryset = queryset.filter(category=selected_category)

@@ -23,6 +23,7 @@ services:
       - ./soil_quality_monitoring/.env
     environment:
       MQTT_HOST: mosquitto
+      DB_HOST: host.docker.internal
       ALLOWED_HOSTS: "localhost 127.0.0.1 web 0.0.0.0"
 
   listener:
@@ -33,6 +34,7 @@ services:
       - ./soil_quality_monitoring/.env
     environment:
       MQTT_HOST: mosquitto
+      DB_HOST: host.docker.internal
     depends_on:
       mosquitto:
         condition: service_started

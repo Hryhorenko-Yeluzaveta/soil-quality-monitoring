@@ -81,7 +81,7 @@ class CropCreateForm(forms.ModelForm):
             error_messages[field] = common_errors
 
 
-class CropUpdateForm(forms.ModelForm):
+class CropUpdateForm(CropCreateForm):
     class Meta(CropCreateForm.Meta):
         pass
 

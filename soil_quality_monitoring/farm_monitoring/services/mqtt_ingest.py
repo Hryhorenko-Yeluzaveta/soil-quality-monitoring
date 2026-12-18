@@ -3,7 +3,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone as dt_timezone
 from typing import Optional
 
 from django.utils import timezone
@@ -64,7 +64,7 @@ def parse_payload(raw: bytes | str) -> tuple[float, Optional[datetime]]:
         if ts is None:
             raise IngestError(f"Field 'timestamp' is not ISO 8601: {data['timestamp']!r}")
         if timezone.is_naive(ts):
-            ts = timezone.make_aware(ts, timezone.utc)
+            ts = timezone.make_aware(ts, dt_timezone.utc)
 
     return value, ts
 

@@ -16,7 +16,7 @@ class SensorListView(LoginRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        queryset = Sensor.objects.filter(archived=False)
+        queryset = Sensor.objects.filter(archived=False).order_by('pk')
         selected_type = self.request.GET.get('type', None)
         if selected_type:
             queryset = queryset.filter(type=selected_type)
