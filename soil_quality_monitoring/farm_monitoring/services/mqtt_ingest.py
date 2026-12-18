@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -53,6 +54,9 @@ def parse_payload(raw: bytes | str) -> tuple[float, Optional[datetime]]:
         value = float(data['value'])
     except (TypeError, ValueError) as e:
         raise IngestError(f"Field 'value' is not a number: {data['value']!r}") from e
+
+    if not math.isfinite(value):
+        raise IngestError(f"Field 'value' must be a finite number: {data['value']!r}")
 
     ts = None
     if 'timestamp' in data and data['timestamp']:

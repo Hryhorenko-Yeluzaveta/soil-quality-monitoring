@@ -1,11 +1,21 @@
+import hmac
 import os
+
 from django.http import JsonResponse
 
 from farm_monitoring.models import Measurement, Sensor
 
 
+def _has_valid_api_key(request) -> bool:
+    expected = os.getenv('IOT_API_KEY') or ''
+    provided = request.headers.get('X-API-Key') or ''
+    if not expected:
+        return False
+    return hmac.compare_digest(provided.encode(), expected.encode())
+
+
 def get_active_sensors(request):
-    if request.headers.get('X-API-Key') != os.getenv('IOT_API_KEY'):
+    if not _has_valid_api_key(request):
         return JsonResponse({"error": "Unauthorized device"}, status=403)
 
     sensors = Sensor.objects.filter(is_active=True, archived=False)

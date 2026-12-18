@@ -52,10 +52,10 @@
                              data-sensors-info='[
                                 {% for sensor in sector.sensors.all %}
                                     {
-                                        "serial": "{{ sensor.serial_number }}",
-                                        "type": "{{ sensor.get_type_display }}",
-                                        "latest_value": "{{ sensor.latest_value|default:'—' }}",
-                                        "unit": "{{ sensor.unit }}",
+                                        "serial": "{{ sensor.serial_number|escapejs }}",
+                                        "type": "{{ sensor.get_type_display|escapejs }}",
+                                        "latest_value": "{{ sensor.latest_value|default:'—'|escapejs }}",
+                                        "unit": "{{ sensor.unit|escapejs }}",
                                         "is_critical": {{ sensor.is_critical|yesno:"true,false" }}
                                     }{% if not forloop.last %},{% endif %}
                                 {% endfor %}
@@ -160,6 +160,12 @@
         const canvas = document.getElementById('farmMap');
         const svg = canvas.querySelector('.farm-overlay');
 
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str == null ? '' : String(str);
+            return div.innerHTML;
+        }
+
         function pctFromEvent(e) {
             const rect = canvas.getBoundingClientRect();
             const cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
@@ -192,6 +198,40 @@
             const ttStatus = document.getElementById('tt-sensor-status');
 
             let currentOpenSectorId = null;
+
+            function renderSensorsList(sensorsInfo) {
+                mSensorsList.replaceChildren();
+                if (sensorsInfo.length === 0) {
+                    const p = document.createElement('p');
+                    p.className = 'no-sensors';
+                    p.textContent = 'У цьому секторі ще немає встановлених сенсорів.';
+                    mSensorsList.appendChild(p);
+                    return;
+                }
+                sensorsInfo.forEach(sensor => {
+                    const item = document.createElement('div');
+                    item.className = sensor.is_critical ? 'sensor-item critical' : 'sensor-item';
+
+                    const info = document.createElement('div');
+                    info.className = 'sensor-info';
+                    const icon = document.createElement('i');
+                    icon.className = sensor.is_critical ? 'ri-error-warning-line text-danger' : 'ri-checkbox-circle-line text-success';
+                    const textWrap = document.createElement('div');
+                    const typeEl = document.createElement('strong');
+                    typeEl.textContent = sensor.type;
+                    const serialEl = document.createElement('span');
+                    serialEl.textContent = sensor.serial;
+                    textWrap.append(typeEl, serialEl);
+                    info.append(icon, textWrap);
+
+                    const valueBox = document.createElement('div');
+                    valueBox.className = 'sensor-value-box ' + (sensor.is_critical ? 'value-critical' : 'value-normal');
+                    valueBox.textContent = sensor.latest_value !== '—' ? `${sensor.latest_value} ${sensor.unit}` : 'Немає даних';
+
+                    item.append(info, valueBox);
+                    mSensorsList.appendChild(item);
+                });
+            }
 
             sensorPins.forEach(pin => {
                 pin.addEventListener('mouseenter', function () {
@@ -253,32 +293,7 @@
                 }
 
                 try {
-                    const sensorsInfo = JSON.parse(polygonElem.getAttribute('data-sensors-info') || '[]');
-                    mSensorsList.innerHTML = '';
-                    if (sensorsInfo.length === 0) {
-                        mSensorsList.innerHTML = '<p class="no-sensors">У цьому секторі ще немає встановлених сенсорів.</p>';
-                    } else {
-                        sensorsInfo.forEach(sensor => {
-                            const iconClass = sensor.is_critical ? 'ri-error-warning-line text-danger' : 'ri-checkbox-circle-line text-success';
-                            const itemClass = sensor.is_critical ? 'sensor-item critical' : 'sensor-item';
-                            const valueDisplay = sensor.latest_value !== '—' ? `${sensor.latest_value} ${sensor.unit}` : 'Немає даних';
-
-                            mSensorsList.innerHTML += `
-                                <div class="${itemClass}">
-                                    <div class="sensor-info">
-                                        <i class="${iconClass}"></i>
-                                        <div>
-                                            <strong>${sensor.type}</strong>
-                                            <span>${sensor.serial}</span>
-                                        </div>
-                                    </div>
-                                    <div class="sensor-value-box ${sensor.is_critical ? 'value-critical' : 'value-normal'}">
-                                        ${valueDisplay}
-                                    </div>
-                                </div>
-                            `;
-                        });
-                    }
+                    renderSensorsList(JSON.parse(polygonElem.getAttribute('data-sensors-info') || '[]'));
                 } catch (e) {
                     console.error("Помилка парсингу сенсорів", e);
                 }
@@ -323,7 +338,7 @@
                         polygonEl.setAttribute('data-sensors-info', JSON.stringify(serverSector.sensors_info));
 
                         serverSector.sensors_info.forEach(sensor => {
-                            const pin = document.querySelector(`.sensor-pin[data-serial="${sensor.serial}"]`);
+                            const pin = document.querySelector(`.sensor-pin[data-serial="${CSS.escape(sensor.serial)}"]`);
                             if (!pin) return;
                             if (sensor.is_critical) {
                                 pin.classList.add('critical');
@@ -346,30 +361,7 @@
                             mStatus.className = serverSector.is_critical ? 'status-badge critical-badge' : 'status-badge';
                             if (!serverSector.is_critical) { mStatus.style.background = ''; mStatus.style.color = ''; }
 
-                            mSensorsList.innerHTML = '';
-                            if (serverSector.sensors_info.length === 0) {
-                                mSensorsList.innerHTML = '<p class="no-sensors">У цьому секторі ще немає встановлених сенсорів.</p>';
-                            } else {
-                                serverSector.sensors_info.forEach(sensor => {
-                                    const iconClass = sensor.is_critical ? 'ri-error-warning-line text-danger' : 'ri-checkbox-circle-line text-success';
-                                    const itemClass = sensor.is_critical ? 'sensor-item critical' : 'sensor-item';
-                                    const valueDisplay = sensor.latest_value !== '—' ? `${sensor.latest_value} ${sensor.unit}` : 'Немає даних';
-                                    mSensorsList.innerHTML += `
-                                        <div class="${itemClass}">
-                                            <div class="sensor-info">
-                                                <i class="${iconClass}"></i>
-                                                <div>
-                                                    <strong>${sensor.type}</strong>
-                                                    <span>${sensor.serial}</span>
-                                                </div>
-                                            </div>
-                                            <div class="sensor-value-box ${sensor.is_critical ? 'value-critical' : 'value-normal'}">
-                                                ${valueDisplay}
-                                            </div>
-                                        </div>
-                                    `;
-                                });
-                            }
+                            renderSensorsList(serverSector.sensors_info);
                         }
                     });
                 } catch (error) {
@@ -645,7 +637,7 @@
 
                 const sectorName = hit.el.getAttribute('data-name') ||
                     (sectorSelect ? sectorSelect.options[sectorSelect.selectedIndex].text : 'обраного сектора');
-                setHint('<i class="ri-checkbox-circle-line"></i> Сенсор встановлено в секторі <strong>' + sectorName + '</strong>. Натисніть в іншому місці, щоб перемістити.', 'success');
+                setHint('<i class="ri-checkbox-circle-line"></i> Сенсор встановлено в секторі <strong>' + escapeHtml(sectorName) + '</strong>. Натисніть в іншому місці, щоб перемістити.', 'success');
             });
         }
     });
