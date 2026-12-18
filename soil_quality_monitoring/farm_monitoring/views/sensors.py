@@ -3,10 +3,9 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse_lazy
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView
 from farm_monitoring.forms import SensorCreateForm, SensorUpdateForm
-
+from farm_monitoring.mixins import AdminRequiredMixin
 from farm_monitoring.models import Sensor
 from farm_monitoring.views.sectors import get_annotated_sectors
-from farm_monitoring.views.users import AdminRequiredMixin
 
 
 class SensorListView(LoginRequiredMixin, ListView):

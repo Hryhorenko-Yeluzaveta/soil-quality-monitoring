@@ -4,8 +4,8 @@ from django.urls import reverse_lazy
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView
 
 from farm_monitoring.forms import CropCreateForm, CropUpdateForm
+from farm_monitoring.mixins import AdminRequiredMixin
 from farm_monitoring.models import Crop
-from farm_monitoring.views.users import AdminRequiredMixin
 
 
 class CropListView(LoginRequiredMixin, ListView):

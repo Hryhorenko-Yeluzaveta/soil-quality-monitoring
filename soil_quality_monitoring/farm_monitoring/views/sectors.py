@@ -6,8 +6,8 @@ from django.urls import reverse_lazy
 from django.views.generic import CreateView, UpdateView, ListView, DeleteView
 
 from farm_monitoring.forms import SectorCreateForm, SectorUpdateForm
+from farm_monitoring.mixins import AdminRequiredMixin
 from farm_monitoring.models import Sector, Measurement, Sensor
-from farm_monitoring.views.users import AdminRequiredMixin
 
 
 def get_annotated_sectors():

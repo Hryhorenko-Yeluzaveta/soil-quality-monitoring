@@ -1,23 +1,13 @@
 from django.contrib import messages
-from django.contrib.auth.mixins import UserPassesTestMixin, LoginRequiredMixin
-from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.urls import reverse_lazy
 from django.views.generic import ListView, DeleteView, CreateView, UpdateView
 
 from farm_monitoring.forms import UserForm
+from farm_monitoring.mixins import AdminRequiredMixin
 from farm_monitoring.models import User
 
-
-class AdminRequiredMixin(UserPassesTestMixin):
-    def test_func(self):
-        return self.request.user.is_authenticated and self.request.user.is_admin()
-
-    def handle_no_permission(self):
-        if self.request.user.is_authenticated:
-            raise PermissionDenied("У вас немає прав для перегляду цієї сторінки.")
-        return super().handle_no_permission()
 
 class UserListView(AdminRequiredMixin, ListView):
     model = User
