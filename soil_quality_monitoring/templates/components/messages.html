@@ -1,0 +1,9 @@
+{% if messages %}
+    <div class="messages-container" style="margin-bottom: 15px;">
+        {% for message in messages %}
+            <div class="error-message">
+                {{ message }}
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}

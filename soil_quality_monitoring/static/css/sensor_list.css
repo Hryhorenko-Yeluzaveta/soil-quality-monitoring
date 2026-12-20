@@ -245,3 +245,24 @@
         border-top: 1px solid #f0f0f0;
     }
 }
+
+/* Актуатори */
+.badge-idle {
+    background-color: rgba(33, 118, 189, 0.12);
+    color: #1f6aa8;
+}
+
+.badge-offline {
+    background-color: rgba(120, 120, 120, 0.15);
+    color: #666;
+}
+
+.badge-idle::before,
+.badge-offline::before {
+    content: '';
+    display: block;
+    width: 8px;
+    height: 8px;
+    background-color: currentColor;
+    border-radius: 50%;
+}

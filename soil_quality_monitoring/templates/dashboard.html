@@ -17,6 +17,7 @@
         {% endif %}
     </div>
 
+    {% include 'components/messages.html' %}
     {% include 'components/farm_map.html' with mode='view' sectors=sectors %}
     {% include 'components/delete_modal.html' %}
 {% endblock %}

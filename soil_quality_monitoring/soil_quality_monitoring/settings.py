@@ -41,7 +41,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'farm_monitoring.apps.FarmMonitoringConfig'
+    'farm_monitoring.apps.FarmMonitoringConfig',
+    'actuators.apps.ActuatorsConfig',
 ]
 
 MIDDLEWARE = [

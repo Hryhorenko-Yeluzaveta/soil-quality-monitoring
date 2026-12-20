@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+
+{% block title %}
+    {% if form.instance.pk %}Редагувати актуатор{% else %}Додати актуатор{% endif %} | SmartFarm
+{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <div class="header-title">
+            <a href="{% url 'actuators' %}" class="back-link"><i class="ri-arrow-left-line"></i></a>
+            <h1>{% if form.instance.pk %}Редагувати актуатор{% else %}Додати новий актуатор{% endif %}</h1>
+        </div>
+    </div>
+
+    <div class="form-container">
+        <form method="post" novalidate>
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+                <div class="error-message" style="margin-bottom: 15px">
+                    {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+                </div>
+            {% endif %}
+
+            <div class="main-info-inputs">
+                <div class="form-row two-cols">
+                    <div class="form-group">
+                        <label for="{{ form.serial_number.id_for_label }}">Серійний номер</label>
+                        {{ form.serial_number }}
+                        {% for error in form.serial_number.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="form-group">
+                        <label for="{{ form.type.id_for_label }}">Тип актуатора</label>
+                        <div class="select-wrapper">
+                            {{ form.type }}
+                            <i class="ri-arrow-down-s-line select-arrow"></i>
+                        </div>
+                        {% for error in form.type.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="form-row two-cols">
+                    <div class="form-group">
+                        <label for="{{ form.sector.id_for_label }}">Сектор (Локація)</label>
+                        <div class="select-wrapper">
+                            {{ form.sector }}
+                            <i class="ri-arrow-down-s-line select-arrow"></i>
+                        </div>
+                        {% for error in form.sector.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="form-group">
+                        <label for="{{ form.max_duration.id_for_label }}">Макс. тривалість роботи, хв</label>
+                        {{ form.max_duration }}
+                        {% for error in form.max_duration.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="form-row two-cols">
+                    <div class="form-group">
+                        <label for="{{ form.mode.id_for_label }}">Режим роботи</label>
+                        <div class="select-wrapper">
+                            {{ form.mode }}
+                            <i class="ri-arrow-down-s-line select-arrow"></i>
+                        </div>
+                        <span class="input-hint">Для автоматичного режиму в секторі потрібні культура та активний сенсор: вологості для поливу або азоту для внесення добрив.</span>
+                        {% for error in form.mode.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="sensor-placement-block">
+                <h3 class="placement-title">Розташування на мапі</h3>
+
+                {{ form.offset_x }}{{ form.offset_y }}
+
+                {% for error in form.offset_x.errors %}
+                    <div class="error-message" style="margin-bottom: 10px">{{ error }}</div>
+                {% endfor %}
+
+                {% include 'components/farm_map.html' with mode='place_sensor' device_name='Актуатор' sectors=sectors form=form %}
+            </div>
+
+            <div class="form-actions">
+                <a href="{% url 'actuators' %}" class="btn-secondary">Скасувати</a>
+                <button type="submit" class="btn-submit">
+                    {% if form.instance.pk %}Зберегти зміни{% else %}Додати актуатор{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+{% endblock %}

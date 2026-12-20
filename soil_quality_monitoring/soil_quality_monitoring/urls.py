@@ -32,6 +32,8 @@ urlpatterns = [
     path('sectors/update/<int:pk>', sectors.SectorUpdateView.as_view(), name="sector_update"),
     path('sectors/delete/<int:pk>', sectors.SectorDeleteView.as_view(), name="sector_delete"),
 
+    path('actuators/', include('actuators.urls')),
+
     path('api/sensors', api.get_active_sensors, name='get_sensors'),
     path('api/sectors/realtime/', api_realtime_measurements, name='api_realtime_sectors'),
     path('admin/', admin.site.urls),

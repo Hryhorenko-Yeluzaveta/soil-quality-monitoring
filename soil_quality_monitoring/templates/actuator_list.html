@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+
+{% block title %}Список актуаторів | SmartFarm{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <h1>Актуатори</h1>
+        {% if user.is_admin %}
+        <a href="{% url 'actuator_create' %}" class="btn-primary">
+            <i class="ri-add-line"></i>
+            <span>Додати актуатор</span>
+        </a>
+        {% endif %}
+    </div>
+
+    <div class="controls-row">
+        <div class="filter-section">
+            <div class="filter-scroll">
+                <a href="?{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}" class="filter-pill {% if not selected_type %}active{% endif %}">
+                    Всі
+                </a>
+                {% for type_code, type_name in types %}
+                    <a href="?type={{ type_code }}{% if request.GET.q %}&q={{ request.GET.q|urlencode }}{% endif %}" class="filter-pill {% if selected_type == type_code %}active{% endif %}">
+                        {{ type_name }}
+                    </a>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="controls-right">
+            {% include 'components/search.html' %}
+        </div>
+    </div>
+
+    {% include 'components/messages.html' %}
+
+    <div class="sensors-list">
+        {% for actuator in page_obj %}
+            <div class="sensor-row">
+                <div class="sensor-icon">
+                    {% if actuator.type == 'IRRIGATION' %}<i class="ri-drop-line"></i>
+                    {% else %}<i class="ri-seedling-line"></i>{% endif %}
+                </div>
+
+                <div class="sensor-info-group main-info">
+                    <span class="sensor-serial">{{ actuator.serial_number }}</span>
+                    <span class="sensor-type-label">{{ actuator.get_type_display }}</span>
+                </div>
+
+                <div class="sensor-info-group sector-info" title="Сектор">
+                    <i class="ri-map-pin-line"></i>
+                    <span>{{ actuator.sector|default:"Не встановлений" }}</span>
+                </div>
+
+                <div class="sensor-info-group crop-info" title="Режим роботи">
+                    {% if actuator.mode == 'AUTOMATIC' %}<i class="ri-robot-line"></i>
+                    {% else %}<i class="ri-user-settings-line"></i>{% endif %}
+                    <span>{{ actuator.get_mode_display }}</span>
+                </div>
+
+                <div class="sensor-info-group coords-info" title="Макс. тривалість роботи">
+                    <i class="ri-timer-line"></i>
+                    <span>до {{ actuator.max_duration }} хв</span>
+                </div>
+
+                <div class="sensor-info-group status-info">
+                    {% if actuator.status != 'ONLINE' %}
+                        <span class="badge badge-offline">{{ actuator.get_status_display }}</span>
+                    {% elif actuator.is_running %}
+                        <span class="badge badge-active">Працює</span>
+                    {% else %}
+                        <span class="badge badge-idle">Готовий</span>
+                    {% endif %}
+                </div>
+
+                {% if user.is_admin %}
+                <div class="sensor-actions">
+                    <a class="btn-icon edit" href="{% url 'actuator_update' actuator.pk %}" title="Редагувати">
+                        <i class="ri-pencil-line"></i>
+                    </a>
+                    <button type="button"
+                            class="btn-icon delete"
+                            title="Видалити"
+                            onclick="openDeleteModal('{% url 'actuator_delete' actuator.pk %}', '{{ actuator.serial_number|escapejs }}')">
+                        <i class="ri-delete-bin-line"></i>
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+        {% empty %}
+            <p>Актуаторів поки що немає.</p>
+        {% endfor %}
+    </div>
+
+    {% include 'components/pagination.html' %}
+    {% include 'components/delete_modal.html' %}
+{% endblock %}

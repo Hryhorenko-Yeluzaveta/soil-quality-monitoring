@@ -1,3 +1,4 @@
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import OuterRef, Subquery, Prefetch
@@ -131,7 +132,13 @@ class SectorDeleteView(AdminRequiredMixin, DeleteView):
     def form_valid(self, form):
         success_url = self.get_success_url()
         sector = self.get_object()
+
+        if any(actuator.active_command for actuator in sector.actuators.all()):
+            messages.error(self.request, "У секторі працює актуатор. Зупиніть його перед видаленням.")
+            return HttpResponseRedirect(success_url)
+
         sector.archived = True
         sector.save()
         sector.sensors.update(is_active=False, sector=None, offset_y=0, offset_x=0)
+        sector.actuators.update(mode='MANUAL', sector=None, offset_y=0, offset_x=0)
         return HttpResponseRedirect(success_url)

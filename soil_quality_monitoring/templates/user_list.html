@@ -48,15 +48,7 @@
         </div>
     </div>
 
-    {% if messages %}
-        <div class="messages-container" style="margin-bottom: 15px;">
-            {% for message in messages %}
-                <div class="error-message">
-                    {{ message }}
-                </div>
-            {% endfor %}
-        </div>
-    {% endif %}
+    {% include 'components/messages.html' %}
 
     <div class="users-list">
         {% if page_obj %}

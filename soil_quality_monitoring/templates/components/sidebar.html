@@ -32,6 +32,12 @@
                     <span>Сенсори</span>
                 </a>
             </li>
+            <li>
+                <a href="{% url 'actuators' %}" class="nav-link {% if '/actuators' in request.path %}active{% endif %}">
+                    <i class="ri-remote-control-line"></i>
+                    <span>Актуатори</span>
+                </a>
+            </li>
         {% if user.is_admin %}
             <li>
                 <a href="/users" class="nav-link {% if '/users' in request.path %}active{% endif %}">
