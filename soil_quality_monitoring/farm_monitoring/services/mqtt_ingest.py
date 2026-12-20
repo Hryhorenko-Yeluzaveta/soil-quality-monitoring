@@ -89,6 +89,7 @@ def ingest_measurement(topic: str, payload: bytes | str) -> IngestResult:
         value=value,
         **({'timestamp': ts} if ts else {}),
     )
+    sensor.mark_seen()
 
     return IngestResult(
         sensor_serial=serial,

@@ -1,6 +1,6 @@
 from django.test import TestCase
 
-from farm_monitoring.models import Measurement
+from farm_monitoring.models import Measurement, Sensor
 from farm_monitoring.services.mqtt_ingest import IngestError, ingest_measurement, parse_payload, parse_topic
 from farm_monitoring.tests.utils import create_sensor
 
@@ -33,6 +33,14 @@ class IngestMeasurementTest(TestCase):
         measurement = Measurement.objects.get()
         self.assertEqual(measurement.sensor, sensor)
         self.assertEqual(measurement.value, 23.4)
+
+    def test_measurement_updates_device_status(self):
+        sensor = create_sensor(serial='SN-1')
+        self.assertEqual(sensor.status, Sensor.Status.OFFLINE)
+        ingest_measurement(TOPIC, b'{"value": 23.4}')
+        sensor.refresh_from_db()
+        self.assertEqual(sensor.status, Sensor.Status.ONLINE)
+        self.assertIsNotNone(sensor.last_seen_at)
 
     def test_unknown_sensor(self):
         with self.assertRaises(IngestError):

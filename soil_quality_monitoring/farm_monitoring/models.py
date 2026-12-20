@@ -130,7 +130,65 @@ class Sector(models.Model):
         verbose_name = "Ділянка"
         verbose_name_plural = "Ділянки"
 
-class Sensor(models.Model):
+class Device(models.Model):
+    class Status(models.TextChoices):
+        ONLINE = 'ONLINE', "На зв'язку"
+        OFFLINE = 'OFFLINE', "Немає зв'язку"
+        FAULTY = 'FAULTY', 'Несправний'
+
+    serial_number = models.CharField(
+        max_length=20,
+        help_text="Format: SF-type-number",
+        verbose_name="Серійний номер"
+    )
+    offset_x = models.FloatField(
+        help_text="у %",
+        validators=[MinValueValidator(0.0), MaxValueValidator(100.0)],
+        verbose_name="Розташування за Х"
+    )
+    offset_y = models.FloatField(
+        help_text="у %",
+        validators=[MinValueValidator(0.0), MaxValueValidator(100.0)],
+        verbose_name="Розташування за Y"
+    )
+    sector = models.ForeignKey(
+        Sector,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="%(class)ss",
+        verbose_name="Сектор",
+        limit_choices_to = {'archived': False}
+    )
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.OFFLINE,
+        verbose_name="Стан зв'язку"
+    )
+    last_seen_at = models.DateTimeField(null=True, blank=True, verbose_name="Останнє повідомлення")
+    archived = models.BooleanField(default=False, verbose_name="Заархівовано")
+
+    def mark_seen(self):
+        self.last_seen_at = timezone.now()
+        if self.status != self.Status.FAULTY:
+            self.status = self.Status.ONLINE
+        self.save(update_fields=['last_seen_at', 'status'])
+
+    def __str__(self):
+        return self.serial_number
+
+    class Meta:
+        abstract = True
+        constraints = [
+            models.UniqueConstraint(
+                fields=['serial_number'],
+                condition=models.Q(archived=False),
+                name='unique_active_%(class)s_serial'
+            )
+        ]
+
+class Sensor(Device):
     class Type(models.TextChoices):
         TEMPERATURE = 'TEMP', 'Температура'
         HUMIDITY = 'HUM', 'Вологість'
@@ -144,46 +202,11 @@ class Sensor(models.Model):
         blank=False,
         verbose_name="Тип сенсора"
     )
-    serial_number = models.CharField(
-        max_length=20,
-        help_text="Format: SF-type-number",
-        verbose_name="Серійний номер сенсора"
-    )
-    offset_x = models.FloatField(
-        help_text="у %",
-        validators=[MinValueValidator(0.0), MaxValueValidator(100.0)],
-        verbose_name="Розташування за Х"
-    )
-    offset_y = models.FloatField(
-        help_text="у %",
-        validators=[MinValueValidator(0.0), MaxValueValidator(100.0)],
-        verbose_name="Розташування за Y"
-    )
     is_active = models.BooleanField(default=True, verbose_name="Активований")
-    archived = models.BooleanField(default=False, verbose_name="Заархівовано")
-    sector = models.ForeignKey(
-        Sector,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="sensors",
-        verbose_name="Сектор",
-        limit_choices_to = {'archived': False}
-    )
 
-    def __str__(self):
-        return self.serial_number
-
-    class Meta:
+    class Meta(Device.Meta):
         verbose_name = "Сенсор"
         verbose_name_plural = "Сенсори"
-        constraints = [
-            models.UniqueConstraint(
-                fields=['serial_number'],
-                condition=models.Q(archived=False),
-                name='unique_active_sensor_serial'
-            )
-        ]
 
 class Measurement(models.Model):
     sensor = models.ForeignKey(Sensor, on_delete=models.CASCADE, related_name="measurements")
