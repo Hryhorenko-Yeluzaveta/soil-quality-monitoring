@@ -102,11 +102,22 @@ class AdminActionsTest(TestCase):
     def test_create_user(self):
         self.client.post('/users/create/', {
             'username': 'ivan',
+            'role': 'OPERATOR',
             'password': PASSWORD,
             'password_confirm': PASSWORD,
         })
         user = User.objects.get(username='ivan')
         self.assertTrue(user.check_password(PASSWORD))
+        self.assertEqual(user.role, User.ROLE_OPERATOR)
+
+    def test_admin_cannot_change_own_role(self):
+        self.client.post(f'/users/update/{self.admin.id}', {
+            'username': 'new_name',
+            'role': 'EMPLOYEE',
+        })
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.username, 'new_name')
+        self.assertEqual(self.admin.role, User.ROLE_ADMIN)
 
     def test_admin_cannot_delete_himself(self):
         self.client.post(f'/users/delete/{self.admin.id}')

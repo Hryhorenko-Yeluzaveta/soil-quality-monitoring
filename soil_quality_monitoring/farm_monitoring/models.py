@@ -5,10 +5,12 @@ from django.utils import timezone
 
 class User(AbstractUser):
     ROLE_ADMIN = 'ADMIN'
+    ROLE_OPERATOR = 'OPERATOR'
     ROLE_EMPLOYEE = 'EMPLOYEE'
 
     ROLE_CHOICES = [
         (ROLE_ADMIN, 'Адміністратор'),
+        (ROLE_OPERATOR, 'Оператор'),
         (ROLE_EMPLOYEE, 'Співробітник'),
     ]
 
@@ -31,6 +33,9 @@ class User(AbstractUser):
 
     def is_employee(self):
         return self.role == self.ROLE_EMPLOYEE
+
+    def can_control_actuators(self):
+        return self.role == self.ROLE_OPERATOR or self.is_admin()
 
 class Crop(models.Model):
     class Category(models.TextChoices):

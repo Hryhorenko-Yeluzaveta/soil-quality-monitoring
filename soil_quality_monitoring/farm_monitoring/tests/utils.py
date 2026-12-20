@@ -9,6 +9,10 @@ def create_admin(username='admin'):
     return User.objects.create_user(username=username, password=PASSWORD, role=User.ROLE_ADMIN)
 
 
+def create_operator(username='operator'):
+    return User.objects.create_user(username=username, password=PASSWORD, role=User.ROLE_OPERATOR)
+
+
 def create_employee(username='worker'):
     return User.objects.create_user(username=username, password=PASSWORD)
 

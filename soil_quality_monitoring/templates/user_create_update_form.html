@@ -68,6 +68,22 @@
                 </div>
             </div>
 
+            <div class="form-row-2 offset-top">
+                <div class="form-group">
+                    <label for="{{ form.role.id_for_label }}">Роль</label>
+                    <div class="select-wrapper">
+                        {{ form.role }}
+                        <i class="ri-arrow-down-s-line select-arrow"></i>
+                    </div>
+                    {% if form.role.field.disabled %}
+                        <span class="input-hint">Власну роль змінити не можна.</span>
+                    {% endif %}
+                    {% for error in form.role.errors %}
+                        <div class="error-message">{{ error }}</div>
+                    {% endfor %}
+                </div>
+            </div>
+
             <hr class="form-divider">
 
             <h3 class="section-title security-title">Безпека</h3>

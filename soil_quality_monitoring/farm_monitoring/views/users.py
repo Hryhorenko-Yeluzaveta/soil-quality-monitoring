@@ -81,6 +81,15 @@ class UserCreateView(AdminRequiredMixin, CreateView):
 
 class UserUpdateView(AdminRequiredMixin, UpdateView):
     model = User
+    # Без цього шаблон отримав би редагованого користувача замість поточного (user)
+    context_object_name = 'edited_user'
     form_class = UserForm
     template_name = 'user_create_update_form.html'
     success_url = reverse_lazy("users")
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # Адміністратор не може випадково позбавити прав самого себе
+        if self.object == self.request.user:
+            form.fields['role'].disabled = True
+        return form
