@@ -4,20 +4,20 @@ import logging
 import signal
 import socket
 import sys
-import uuid
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
 import paho.mqtt.client as mqtt
 
+from actuators.services import ActuatorError, handle_status
 from farm_monitoring.services.mqtt_ingest import IngestError, ingest_measurement
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = "Subscribe to MQTT measurement topic and persist sensor readings to the database."
+    help = "Receive sensor measurements and actuator statuses from MQTT and save them to the database."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -35,10 +35,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         host = options['host']
         port = options['port']
-        prefix = settings.MQTT_TOPIC_PREFIX
         qos = settings.MQTT_QOS
-        topic = f"{prefix}/+/measurement"
-        client_id = f"{settings.MQTT_CLIENT_ID_PREFIX}-listener-{uuid.uuid4().hex[:8]}"
+        measurement_topic = f"{settings.MQTT_TOPIC_PREFIX}/+/measurement"
+        status_topic = f"{settings.MQTT_ACTUATOR_PREFIX}/+/status"
+        client_id = f"{settings.MQTT_CLIENT_ID_PREFIX}-listener"
 
         client = mqtt.Client(
             client_id=client_id,
@@ -50,9 +50,10 @@ class Command(BaseCommand):
         def on_connect(c, userdata, flags, reason_code, properties):
             if reason_code == 0:
                 self.stdout.write(self.style.SUCCESS(
-                    f"Connected to MQTT broker at {host}:{port}, subscribing to {topic!r} (QoS {qos})"
+                    f"Connected to MQTT broker at {host}:{port}, "
+                    f"subscribing to {measurement_topic!r} and {status_topic!r} (QoS {qos})"
                 ))
-                c.subscribe(topic, qos=qos)
+                c.subscribe([(measurement_topic, qos), (status_topic, qos)])
             else:
                 self.stderr.write(self.style.ERROR(
                     f"Connection failed: reason_code={reason_code}"
@@ -65,23 +66,21 @@ class Command(BaseCommand):
 
         def on_message(c, userdata, msg):
             try:
-                result = ingest_measurement(msg.topic, msg.payload)
-            except IngestError as e:
-                self.stderr.write(self.style.WARNING(
-                    f"[skip] {msg.topic}: {e}"
-                ))
+                if msg.topic.endswith('/status'):
+                    text = handle_status(msg.topic, msg.payload)
+                else:
+                    result = ingest_measurement(msg.topic, msg.payload)
+                    text = (f"{result.sensor_serial} = {result.value} @ {result.timestamp.isoformat()} "
+                            f"(measurement_id={result.measurement_id})")
+            except (IngestError, ActuatorError) as e:
+                self.stderr.write(self.style.WARNING(f"[skip] {msg.topic}: {e}"))
                 return
             except Exception as e:
                 logger.exception("Unexpected error while processing %s", msg.topic)
-                self.stderr.write(self.style.ERROR(
-                    f"[error] {msg.topic}: {e!r}"
-                ))
+                self.stderr.write(self.style.ERROR(f"[error] {msg.topic}: {e!r}"))
                 return
 
-            self.stdout.write(
-                f"[ok] {result.sensor_serial} = {result.value} @ {result.timestamp.isoformat()} "
-                f"(measurement_id={result.measurement_id})"
-            )
+            self.stdout.write(f"[ok] {text}")
 
         client.on_connect = on_connect
         client.on_disconnect = on_disconnect

@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'farm_monitoring.apps.FarmMonitoringConfig',
     'actuators.apps.ActuatorsConfig',
+    'process_control.apps.ProcessControlConfig',
 ]
 
 MIDDLEWARE = [
@@ -153,5 +154,6 @@ FARM_MAP_SCALE = 2
 MQTT_HOST = os.getenv('MQTT_HOST', '127.0.0.1')
 MQTT_PORT = int(os.getenv('MQTT_PORT', '1883'))
 MQTT_TOPIC_PREFIX = os.getenv('MQTT_TOPIC_PREFIX', 'farm/sensors')
+MQTT_ACTUATOR_PREFIX = os.getenv('MQTT_ACTUATOR_PREFIX', 'farm/actuators')
 MQTT_QOS = int(os.getenv('MQTT_QOS', '1'))
 MQTT_CLIENT_ID_PREFIX = os.getenv('MQTT_CLIENT_ID_PREFIX', 'smartfarm')
