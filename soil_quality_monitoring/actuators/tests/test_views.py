@@ -1,3 +1,6 @@
+import os
+from unittest import mock
+
 from django.test import TestCase, override_settings
 
 from actuators.models import Actuator, ActuatorCommand
@@ -37,3 +40,17 @@ class ActuatorViewsTest(TestCase):
         self.client.post(f'/sectors/delete/{self.sector.id}')
         actuator.refresh_from_db()
         self.assertIsNone(actuator.sector)
+
+
+@mock.patch.dict(os.environ, {'IOT_API_KEY': 'secret-key'})
+class ActuatorsApiTest(TestCase):
+    def test_simulator_gets_actuators_with_sectors(self):
+        sector = create_sector()
+        create_actuator(serial='AC-1', sector=sector)
+        create_actuator(serial='AC-2', archived=True)
+
+        self.assertEqual(self.client.get('/api/actuators').status_code, 403)
+        response = self.client.get('/api/actuators', headers={'X-API-Key': 'secret-key'})
+        self.assertEqual(response.json()['actuators'], [
+            {'serial_number': 'AC-1', 'type': 'IRRIGATION', 'sector': sector.id},
+        ])

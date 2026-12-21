@@ -1,3 +1,17 @@
+"""Симулятор ферми: сенсори надсилають виміри, актуатори виконують команди.
+
+Кожні 15 секунд симулятор:
+  1. бере з сайту список сенсорів і актуаторів разом із їхніми секторами;
+  2. завершує роботу актуаторів, у яких минув час;
+  3. змінює стан ґрунту біля кожного сенсора: висихання, дощ, полив, добрива;
+  4. надсилає виміри сенсорів і heartbeat актуаторів.
+
+Полив підвищує вологість, а добрива вміст азоту, лише в секторі самого актуатора.
+
+Для демонстрації збоїв у .env можна вказати серійні номери через кому:
+  BROKEN_ACTUATORS — відповідають на команди, але ґрунт не змінюють (наприклад, забився шланг);
+  SILENT_ACTUATORS — нічого не отримують і не відповідають (втрачено зв'язок).
+"""
 import json
 import os
 import random
@@ -12,7 +26,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 WEB_BASE_URL = os.getenv('WEB_BASE_URL', 'http://127.0.0.1:8000')
-URL_SENSORS = f'{WEB_BASE_URL}/api/sensors'
 HEADERS = {
     'X-API-Key': os.getenv('IOT_API_KEY'),
     'Content-Type': 'application/json',
@@ -21,120 +34,144 @@ HEADERS = {
 MQTT_HOST = os.getenv('MQTT_HOST', '127.0.0.1')
 MQTT_PORT = int(os.getenv('MQTT_PORT', '1883'))
 MQTT_TOPIC_PREFIX = os.getenv('MQTT_TOPIC_PREFIX', 'farm/sensors')
+MQTT_ACTUATOR_PREFIX = os.getenv('MQTT_ACTUATOR_PREFIX', 'farm/actuators')
 MQTT_QOS = int(os.getenv('MQTT_QOS', '1'))
 MQTT_CLIENT_ID = f"{os.getenv('MQTT_CLIENT_ID_PREFIX', 'smartfarm')}-simulator-{uuid.uuid4().hex[:8]}"
 
 PUBLISH_INTERVAL_SECONDS = 15
-RAIN_PROBABILITY = 0.05
-
-ENVIRONMENT = {
-    'TEMP': 20.0,
-    'HUM': 50.0,
-}
-
-temp_sensors: list[str] = []
-hum_sensors: list[str] = []
-ph_sensors: list[str] = []
-nit_sensors: list[str] = []
-ph_states: dict[str, float] = {}
-nit_states: dict[str, float] = {}
+RAIN_PROBABILITY = 0.02
 
 
-def initialize_sensors():
-    global temp_sensors, hum_sensors, ph_sensors, nit_sensors
-    temp_sensors.clear()
-    hum_sensors.clear()
-    ph_sensors.clear()
-    nit_sensors.clear()
+def serials_from_env(name):
+    return {serial.strip() for serial in os.getenv(name, '').split(',') if serial.strip()}
 
-    response = requests.get(URL_SENSORS, headers=HEADERS, timeout=5)
+
+BROKEN_ACTUATORS = serials_from_env('BROKEN_ACTUATORS')
+SILENT_ACTUATORS = serials_from_env('SILENT_ACTUATORS')
+
+DEFAULT_VALUES = {'TEMP': 20.0, 'HUM': 50.0, 'PH': 7.0, 'NIT': 45.0}
+LIMITS = {'TEMP': (-20.0, 40.0), 'HUM': (0.0, 100.0), 'PH': (0.0, 14.0), 'NIT': (0.0, 100.0)}
+
+AFFECTED_SENSOR = {'IRRIGATION': 'HUM', 'FERTILIZING': 'NIT'}
+
+sensors = []
+actuators = []
+soil = {}
+running = {}
+
+def fetch(path, key):
+    response = requests.get(f'{WEB_BASE_URL}{path}', headers=HEADERS, timeout=5)
     if response.status_code == 404:
-        return
+        return []
     response.raise_for_status()
-    active_sensors = response.json()['sensors']
-
-    last_values_temp = []
-    last_values_hum = []
-    for sensor in active_sensors:
-        sn = sensor['serial_number']
-        lv = sensor['last_value']
-        match sensor['type']:
-            case 'TEMP':
-                temp_sensors.append(sn)
-                if lv is not None:
-                    last_values_temp.append(lv)
-            case 'HUM':
-                hum_sensors.append(sn)
-                if lv is not None:
-                    last_values_hum.append(lv)
-            case 'PH':
-                ph_sensors.append(sn)
-                if lv is not None:
-                    ph_states[sn] = lv
-            case 'NIT':
-                nit_sensors.append(sn)
-                if lv is not None:
-                    nit_states[sn] = lv
-
-    active_ph = set(ph_sensors)
-    active_nit = set(nit_sensors)
-    for sn in list(ph_states.keys()):
-        if sn not in active_ph:
-            ph_states.pop(sn, None)
-    for sn in list(nit_states.keys()):
-        if sn not in active_nit:
-            nit_states.pop(sn, None)
-
-    if last_values_temp:
-        ENVIRONMENT['TEMP'] = sum(last_values_temp) / len(last_values_temp)
-    if last_values_hum:
-        ENVIRONMENT['HUM'] = sum(last_values_hum) / len(last_values_hum)
+    return response.json()[key]
 
 
-def get_start_value(current_values, default_value):
-    if current_values:
-        return sum(current_values) / len(current_values)
-    return default_value
+def load_devices():
+    global sensors, actuators
+    sensors = fetch('/api/sensors', 'sensors')
+    actuators = fetch('/api/actuators', 'actuators')
+
+    serials = {sensor['serial_number'] for sensor in sensors}
+    for sensor in sensors:
+        if sensor['serial_number'] not in soil:
+            last_value = sensor['last_value']
+            soil[sensor['serial_number']] = last_value if last_value is not None else DEFAULT_VALUES[sensor['type']]
+    for serial in list(soil):
+        if serial not in serials:
+            soil.pop(serial)
 
 
-def generate_measurement_temperature(client):
-    for sn in temp_sensors:
-        value = ENVIRONMENT['TEMP'] + random.uniform(-1, 1)
-        value = max(-20.0, min(40.0, value))
-        publish_measurement(client, sn, value)
+def is_affected_by_actuator(sensor):
+    for actuator in actuators:
+        serial = actuator['serial_number']
+        if (actuator['sector'] == sensor['sector']
+                and AFFECTED_SENSOR[actuator['type']] == sensor['type']
+                and serial in running
+                and serial not in BROKEN_ACTUATORS):
+            return True
+    return False
 
 
-def generate_measurement_humidity(client):
-    for sn in hum_sensors:
-        value = ENVIRONMENT['HUM'] + random.uniform(-1.5, 1.5)
-        value = max(0.0, min(100.0, value))
-        publish_measurement(client, sn, value)
+def update_soil():
+    weather = random.uniform(-1.0, 1.0)
+    rain = random.random() < RAIN_PROBABILITY
+    if rain:
+        print("[weather] Пішов дощ")
+
+    for sensor in sensors:
+        serial, kind = sensor['serial_number'], sensor['type']
+        value = soil[serial]
+
+        if kind == 'TEMP':
+            value += weather + random.uniform(-0.3, 0.3)
+        elif kind == 'HUM':
+            value -= random.uniform(0.3, 1.5)
+            if rain:
+                value += random.uniform(25.0, 35.0)
+            if is_affected_by_actuator(sensor):
+                value += random.uniform(3.0, 4.0)
+        elif kind == 'PH':
+            value += random.uniform(-0.2, 0.2)
+        elif kind == 'NIT':
+            value -= random.uniform(-1.5, 2.0)
+            if is_affected_by_actuator(sensor):
+                value += random.uniform(3.0, 4.0)
+
+        low, high = LIMITS[kind]
+        soil[serial] = max(low, min(high, value))
 
 
-def generate_measurement_ph(client):
-    for sn in ph_sensors:
-        if sn not in ph_states:
-            ph_states[sn] = get_start_value(ph_states.values(), 7.0)
-        ph_states[sn] += random.uniform(-0.2, 0.2)
-        ph_states[sn] = max(0.0, min(14.0, ph_states[sn]))
-        publish_measurement(client, sn, ph_states[sn])
+def publish_measurements(client):
+    for sensor in sensors:
+        topic = f"{MQTT_TOPIC_PREFIX}/{sensor['serial_number']}/measurement"
+        payload = json.dumps({'value': round(soil[sensor['serial_number']], 2)})
+        info = client.publish(topic, payload, qos=MQTT_QOS)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            print(f"[publish error] {topic}: rc={info.rc}", file=sys.stderr)
 
 
-def generate_measurement_nitrogen(client):
-    for sn in nit_sensors:
-        if sn not in nit_states:
-            nit_states[sn] = get_start_value(nit_states.values(), 45.0)
-        nit_states[sn] += random.uniform(-2.0, 2.0)
-        nit_states[sn] = max(10.0, min(80.0, nit_states[sn]))
-        publish_measurement(client, sn, nit_states[sn])
+def send_status(client, serial, state, command_id=None):
+    payload = {'state': state}
+    if command_id is not None:
+        payload['command_id'] = command_id
+    client.publish(f"{MQTT_ACTUATOR_PREFIX}/{serial}/status", json.dumps(payload), qos=MQTT_QOS)
 
 
-def publish_measurement(client: mqtt.Client, serial_number: str, value: float):
-    topic = f"{MQTT_TOPIC_PREFIX}/{serial_number}/measurement"
-    payload = json.dumps({'value': round(value, 2)})
-    info = client.publish(topic, payload, qos=MQTT_QOS)
-    if info.rc != mqtt.MQTT_ERR_SUCCESS:
-        print(f"[publish error] {topic}: rc={info.rc}", file=sys.stderr)
+def send_heartbeats(client):
+    for actuator in actuators:
+        if actuator['serial_number'] not in SILENT_ACTUATORS:
+            send_status(client, actuator['serial_number'], 'heartbeat')
+
+
+def finish_expired_commands(client):
+    for serial, work in list(running.items()):
+        if time.time() >= work['until'] and running.pop(serial, None):
+            print(f"[actuator] {serial}: минув час, вимикаюсь")
+            send_status(client, serial, 'finished', work['command_id'])
+
+
+def on_command(client, userdata, msg):
+    serial = msg.topic.split('/')[-2]
+    if serial in SILENT_ACTUATORS:
+        return
+
+    try:
+        command = json.loads(msg.payload)
+        action, command_id = command['action'], command['command_id']
+    except (ValueError, TypeError, KeyError):
+        print(f"[command error] {msg.topic}: {msg.payload!r}", file=sys.stderr)
+        return
+
+    if action == 'ON':
+        duration = int(command.get('duration', 0))
+        running[serial] = {'command_id': command_id, 'until': time.time() + duration}
+        print(f"[actuator] {serial}: увімкнено на {duration} с (команда {command_id})")
+        send_status(client, serial, 'started', command_id)
+    elif action == 'OFF':
+        running.pop(serial, None)
+        print(f"[actuator] {serial}: вимкнено (команда {command_id})")
+        send_status(client, serial, 'stopped', command_id)
 
 
 def build_mqtt_client() -> mqtt.Client:
@@ -147,6 +184,7 @@ def build_mqtt_client() -> mqtt.Client:
     def on_connect(c, userdata, flags, reason_code, properties):
         if reason_code == 0:
             print(f"[mqtt] Connected to {MQTT_HOST}:{MQTT_PORT}")
+            c.subscribe(f"{MQTT_ACTUATOR_PREFIX}/+/command", qos=MQTT_QOS)
         else:
             print(f"[mqtt] Connection failed: reason_code={reason_code}", file=sys.stderr)
 
@@ -155,6 +193,7 @@ def build_mqtt_client() -> mqtt.Client:
 
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
+    client.on_message = on_command
 
     client.connect(MQTT_HOST, MQTT_PORT, keepalive=60)
     client.loop_start()
@@ -162,30 +201,21 @@ def build_mqtt_client() -> mqtt.Client:
 
 
 def main():
+    if BROKEN_ACTUATORS or SILENT_ACTUATORS:
+        print(f"[demo] Зламані: {sorted(BROKEN_ACTUATORS)}, без зв'язку: {sorted(SILENT_ACTUATORS)}")
+
     client = build_mqtt_client()
     try:
         while True:
             try:
-                initialize_sensors()
-
-                generate_measurement_temperature(client)
-                ENVIRONMENT['TEMP'] += random.uniform(-2.0, 2.5)
-                ENVIRONMENT['TEMP'] = max(-20.0, min(40.0, ENVIRONMENT['TEMP']))
-
-                generate_measurement_humidity(client)
-                if random.random() < RAIN_PROBABILITY:
-                    ENVIRONMENT['HUM'] += random.uniform(25.0, 35.0)
-                else:
-                    ENVIRONMENT['HUM'] -= random.uniform(0.1, 2)
-                ENVIRONMENT['HUM'] = max(0.0, min(100.0, ENVIRONMENT['HUM']))
-
-                generate_measurement_nitrogen(client)
-                generate_measurement_ph(client)
-
-                time.sleep(PUBLISH_INTERVAL_SECONDS)
+                load_devices()
+                finish_expired_commands(client)
+                update_soil()
+                publish_measurements(client)
+                send_heartbeats(client)
             except requests.RequestException as e:
-                print(f"[fetch error] /api/sensors: {e}", file=sys.stderr)
-                time.sleep(PUBLISH_INTERVAL_SECONDS)
+                print(f"[fetch error] {e}", file=sys.stderr)
+            time.sleep(PUBLISH_INTERVAL_SECONDS)
     except KeyboardInterrupt:
         print("\n[shutdown] stopping simulator…")
     finally:

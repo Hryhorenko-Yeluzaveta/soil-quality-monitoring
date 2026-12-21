@@ -6,7 +6,7 @@ from django.http import JsonResponse
 from farm_monitoring.models import Measurement, Sensor
 
 
-def _has_valid_api_key(request) -> bool:
+def has_valid_api_key(request) -> bool:
     expected = os.getenv('IOT_API_KEY') or ''
     provided = request.headers.get('X-API-Key') or ''
     if not expected:
@@ -15,7 +15,7 @@ def _has_valid_api_key(request) -> bool:
 
 
 def get_active_sensors(request):
-    if not _has_valid_api_key(request):
+    if not has_valid_api_key(request):
         return JsonResponse({"error": "Unauthorized device"}, status=403)
 
     sensors = Sensor.objects.filter(is_active=True, archived=False)
@@ -24,16 +24,10 @@ def get_active_sensors(request):
     data = []
     for s in sensors:
         last_measurement = Measurement.objects.filter(sensor=s).order_by('-timestamp').first()
-        if last_measurement:
-            data.append({
-                'serial_number': s.serial_number,
-                'type': s.type,
-                'last_value': last_measurement.value,
-            })
-        else:
-            data.append({
-                'serial_number': s.serial_number,
-                'type': s.type,
-                'last_value': None,
-            })
+        data.append({
+            'serial_number': s.serial_number,
+            'type': s.type,
+            'sector': s.sector_id,
+            'last_value': last_measurement.value if last_measurement else None,
+        })
     return JsonResponse({'sensors': data}, status=200)

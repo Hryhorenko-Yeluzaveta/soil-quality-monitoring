@@ -8,7 +8,7 @@
     {"command_id": 12, "state": "started"}    почав роботу
     {"command_id": 12, "state": "finished"}   вимкнувся сам, бо минув час
     {"command_id": 12, "state": "stopped"}    вимкнувся за командою OFF
-    {"state": "heartbeat"}                    "я на зв'язку", раз на хвилину
+    {"state": "heartbeat"}                    "я на зв'язку", надсилається періодично
 """
 import json
 import re

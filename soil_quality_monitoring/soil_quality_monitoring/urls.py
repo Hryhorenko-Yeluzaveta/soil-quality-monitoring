@@ -5,6 +5,7 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path, include
 from django.views.generic import TemplateView
 
+from actuators import views as actuator_views
 from farm_monitoring.views import crops, api, sensors, sectors, users
 from farm_monitoring.views.sectors import api_realtime_measurements
 
@@ -35,6 +36,7 @@ urlpatterns = [
     path('actuators/', include('actuators.urls')),
 
     path('api/sensors', api.get_active_sensors, name='get_sensors'),
+    path('api/actuators', actuator_views.api_actuators, name='get_actuators'),
     path('api/sectors/realtime/', api_realtime_measurements, name='api_realtime_sectors'),
     path('admin/', admin.site.urls),
 ]

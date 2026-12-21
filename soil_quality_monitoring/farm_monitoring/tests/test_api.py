@@ -62,7 +62,8 @@ class RealtimeApiTest(TestCase):
 @mock.patch.dict(os.environ, {'IOT_API_KEY': 'secret-key'})
 class SensorsApiTest(TestCase):
     def setUp(self):
-        create_sensor(serial='SN-1')
+        self.sector = create_sector()
+        create_sensor(serial='SN-1', sector=self.sector)
 
     def test_without_key(self):
         response = self.client.get('/api/sensors')
@@ -80,4 +81,6 @@ class SensorsApiTest(TestCase):
     def test_correct_key(self):
         response = self.client.get('/api/sensors', headers={'X-API-Key': 'secret-key'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['sensors'][0]['serial_number'], 'SN-1')
+        sensor = response.json()['sensors'][0]
+        self.assertEqual(sensor['serial_number'], 'SN-1')
+        self.assertEqual(sensor['sector'], self.sector.id)

@@ -1,12 +1,13 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
 from actuators.forms import ActuatorForm
 from actuators.models import Actuator
 from farm_monitoring.mixins import AdminRequiredMixin
+from farm_monitoring.views.api import has_valid_api_key
 from farm_monitoring.views.sectors import get_annotated_sectors
 
 
@@ -79,3 +80,15 @@ class ActuatorDeleteView(AdminRequiredMixin, DeleteView):
             self.object.mode = Actuator.Mode.MANUAL
             self.object.save()
         return HttpResponseRedirect(self.success_url)
+
+
+def api_actuators(request):
+    if not has_valid_api_key(request):
+        return JsonResponse({"error": "Unauthorized device"}, status=403)
+
+    actuators = Actuator.objects.filter(archived=False, sector__isnull=False)
+    data = [
+        {'serial_number': a.serial_number, 'type': a.type, 'sector': a.sector_id}
+        for a in actuators
+    ]
+    return JsonResponse({'actuators': data})
