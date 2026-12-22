@@ -613,7 +613,7 @@ polygon.ghost-polygon {
     position: absolute;
     width: 28px;
     height: 28px;
-    background-color: var(--sidebar-bg);
+    background-color: #43a047;
     color: #fff;
     border-radius: 50%;
     display: flex;

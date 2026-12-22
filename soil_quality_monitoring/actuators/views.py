@@ -1,11 +1,15 @@
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseRedirect, JsonResponse
+from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
+from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
 from actuators.forms import ActuatorForm
 from actuators.models import Actuator
+from actuators.services import ActuatorError, start_actuator, stop_actuator
 from farm_monitoring.mixins import AdminRequiredMixin
 from farm_monitoring.views.api import has_valid_api_key
 from farm_monitoring.views.sectors import get_annotated_sectors
@@ -92,3 +96,102 @@ def api_actuators(request):
         for a in actuators
     ]
     return JsonResponse({'actuators': data})
+
+
+def command_author(command):
+    if command.user is None:
+        return 'Автоматично'
+    return command.user.get_full_name() or command.user.username
+
+
+def command_to_dict(command):
+    return {
+        'id': command.pk,
+        'status': command.status,
+        'status_display': command.get_status_display(),
+        'stop_reason': command.get_stop_reason_display(),
+        'duration': command.duration,
+        'who': command_author(command),
+        'created_at': command.created_at,
+        'executed_at': command.executed_at,
+    }
+
+
+def actuator_to_dict(actuator):
+    active = actuator.active_command
+    if actuator.status != Actuator.Status.ONLINE:
+        state = 'offline'
+    elif active:
+        state = 'running'
+    else:
+        state = 'idle'
+
+    return {
+        'id': actuator.pk,
+        'serial': actuator.serial_number,
+        'type': actuator.type,
+        'type_display': actuator.get_type_display(),
+        'mode': actuator.mode,
+        'mode_display': actuator.get_mode_display(),
+        'sector': actuator.sector.name,
+        'x': actuator.offset_x,
+        'y': actuator.offset_y,
+        'status_display': actuator.get_status_display(),
+        'last_seen_at': actuator.last_seen_at,
+        'state': state,
+        'max_duration': actuator.max_duration,
+        'active_command': command_to_dict(active) if active else None,
+        'stopping': bool(active and active.stop_reason),
+        'commands': [command_to_dict(c) for c in actuator.commands.select_related('user')[:5]],
+    }
+
+
+@login_required
+def api_actuators_state(request):
+    actuators = Actuator.objects.filter(archived=False, sector__isnull=False).select_related('sector')
+    return JsonResponse({
+        'can_control': request.user.can_control_actuators(),
+        'actuators': [actuator_to_dict(a) for a in actuators],
+    })
+
+
+def get_controlled_actuator(request, pk):
+    if not request.user.can_control_actuators():
+        return None
+    return get_object_or_404(Actuator, pk=pk, archived=False)
+
+
+@login_required
+@require_POST
+def start_view(request, pk):
+    actuator = get_controlled_actuator(request, pk)
+    if actuator is None:
+        return JsonResponse({'error': "Керувати актуаторами можуть лише оператор і адміністратор."}, status=403)
+
+    try:
+        duration = int(request.POST.get('duration', ''))
+    except ValueError:
+        return JsonResponse({'error': "Вкажіть тривалість у хвилинах."}, status=400)
+
+    if actuator.mode == Actuator.Mode.AUTOMATIC and request.POST.get('confirm') != 'true':
+        return JsonResponse({'error': "Актуатор працює в автоматичному режимі. Підтвердіть запуск."}, status=400)
+
+    try:
+        start_actuator(actuator, duration, user=request.user)
+    except ActuatorError as e:
+        return JsonResponse({'error': str(e)}, status=400)
+    return JsonResponse({'actuator': actuator_to_dict(actuator)})
+
+
+@login_required
+@require_POST
+def stop_view(request, pk):
+    actuator = get_controlled_actuator(request, pk)
+    if actuator is None:
+        return JsonResponse({'error': "Керувати актуаторами можуть лише оператор і адміністратор."}, status=403)
+
+    try:
+        stop_actuator(actuator)
+    except ActuatorError as e:
+        return JsonResponse({'error': str(e)}, status=400)
+    return JsonResponse({'actuator': actuator_to_dict(actuator)})

@@ -19,5 +19,15 @@
 
     {% include 'components/messages.html' %}
     {% include 'components/farm_map.html' with mode='view' sectors=sectors %}
+
+    <div class="map-legend">
+        <span><i style="background: #43a047"></i> Сенсор у нормі</span>
+        <span><i style="background: var(--accent-alert)"></i> Відхилення від норми</span>
+        <span><i class="square" style="background: #43a047"></i> Актуатор працює</span>
+        <span><i class="square" style="background: #1f6aa8"></i> Актуатор готовий</span>
+        <span><i class="square" style="background: #9e9e9e"></i> Немає зв'язку або вимкнено</span>
+    </div>
+
+    {% include 'components/actuator_modal.html' %}
     {% include 'components/delete_modal.html' %}
 {% endblock %}

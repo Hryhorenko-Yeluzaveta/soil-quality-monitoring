@@ -1,0 +1,56 @@
+{% load static %}
+<div id="actuator-modal-overlay" class="modal-overlay">
+    <div class="sector-modal">
+        <div class="modal-header">
+            <div>
+                <h3 id="am-serial">Актуатор</h3>
+                <span id="am-state" class="badge">Стан</span>
+            </div>
+            <button type="button" id="am-close" class="close-btn"><i class="ri-close-line"></i></button>
+        </div>
+
+        <div class="modal-body">
+            <div class="info-grid">
+                <div class="info-item">
+                    <span class="info-label"><i class="ri-tools-line"></i> Тип</span>
+                    <strong id="am-type"></strong>
+                </div>
+                <div class="info-item">
+                    <span class="info-label"><i class="ri-map-pin-line"></i> Сектор</span>
+                    <strong id="am-sector"></strong>
+                </div>
+                <div class="info-item">
+                    <span class="info-label"><i class="ri-robot-line"></i> Режим</span>
+                    <strong id="am-mode"></strong>
+                </div>
+                <div class="info-item">
+                    <span class="info-label"><i class="ri-signal-tower-line"></i> Останній зв'язок</span>
+                    <strong id="am-last-seen"></strong>
+                </div>
+            </div>
+
+            <p id="am-running" class="actuator-running"></p>
+
+            {% if user.can_control_actuators %}
+                <div class="actuator-control">
+                    {% csrf_token %}
+                    <div class="form-group">
+                        <label for="am-duration">Тривалість, хв</label>
+                        <input type="number" id="am-duration" class="form-control" min="1" value="10">
+                    </div>
+                    <button type="button" id="am-start" class="btn-submit"><i class="ri-play-fill"></i> Запустити</button>
+                    <button type="button" id="am-stop" class="btn-danger"><i class="ri-stop-fill"></i> Зупинити</button>
+                </div>
+                <p id="am-hint" class="input-hint"></p>
+                <div id="am-error" class="error-message" style="display: none;"></div>
+            {% else %}
+                <p class="input-hint">Керувати актуаторами можуть лише оператор і адміністратор.</p>
+            {% endif %}
+
+            <h4 class="sensors-title">Останні команди</h4>
+            <div id="am-commands" class="sector-sensors-list"></div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/actuator_control.js' %}"></script>

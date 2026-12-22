@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 
 from actuators.models import Actuator, ActuatorCommand
 from actuators.tests.utils import actuator_form_data, create_actuator
-from farm_monitoring.tests.utils import create_admin, create_operator, create_sector
+from farm_monitoring.tests.utils import create_admin, create_employee, create_operator, create_sector
 
 
 @override_settings(GOOGLE_MAPS_API_KEY='')
@@ -54,3 +54,49 @@ class ActuatorsApiTest(TestCase):
         self.assertEqual(response.json()['actuators'], [
             {'serial_number': 'AC-1', 'type': 'IRRIGATION', 'sector': sector.id},
         ])
+
+
+@mock.patch('actuators.services.mqtt_publish.single')
+class ManualControlTest(TestCase):
+    def setUp(self):
+        self.actuator = create_actuator(sector=create_sector(), status='ONLINE', max_duration=30)
+        self.start_url = f'/actuators/{self.actuator.id}/start'
+
+    def test_employee_cannot_start(self, publish):
+        self.client.force_login(create_employee())
+        response = self.client.post(self.start_url, {'duration': 5})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(ActuatorCommand.objects.count(), 0)
+        publish.assert_not_called()
+
+    def test_operator_starts_and_stops(self, publish):
+        operator = create_operator()
+        self.client.force_login(operator)
+
+        response = self.client.post(self.start_url, {'duration': 5})
+        self.assertEqual(response.status_code, 200)
+        command = ActuatorCommand.objects.get()
+        self.assertEqual((command.user, command.duration), (operator, 5))
+
+        state = self.client.get('/actuators/state').json()
+        self.assertTrue(state['can_control'])
+        self.assertEqual(state['actuators'][0]['state'], 'running')
+
+        self.client.post(f'/actuators/{self.actuator.id}/stop')
+        command.refresh_from_db()
+        self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.OPERATOR)
+
+    def test_duration_above_maximum(self, publish):
+        self.client.force_login(create_operator())
+        response = self.client.post(self.start_url, {'duration': 31})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(ActuatorCommand.objects.count(), 0)
+
+    def test_automatic_mode_needs_confirmation(self, publish):
+        self.actuator.mode = Actuator.Mode.AUTOMATIC
+        self.actuator.save()
+        self.client.force_login(create_operator())
+
+        self.assertEqual(self.client.post(self.start_url, {'duration': 5}).status_code, 400)
+        response = self.client.post(self.start_url, {'duration': 5, 'confirm': 'true'})
+        self.assertEqual(response.status_code, 200)
