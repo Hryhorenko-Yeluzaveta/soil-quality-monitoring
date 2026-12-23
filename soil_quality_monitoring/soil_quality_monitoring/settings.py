@@ -157,3 +157,6 @@ MQTT_TOPIC_PREFIX = os.getenv('MQTT_TOPIC_PREFIX', 'farm/sensors')
 MQTT_ACTUATOR_PREFIX = os.getenv('MQTT_ACTUATOR_PREFIX', 'farm/actuators')
 MQTT_QOS = int(os.getenv('MQTT_QOS', '1'))
 MQTT_CLIENT_ID_PREFIX = os.getenv('MQTT_CLIENT_ID_PREFIX', 'smartfarm')
+
+MQTT_USERNAME = os.getenv('MQTT_USERNAME', 'smartfarm-server')
+MQTT_PASSWORD = os.getenv('MQTT_PASSWORD', '')

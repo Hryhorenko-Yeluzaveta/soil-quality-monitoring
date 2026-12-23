@@ -38,11 +38,12 @@ def create_sector(name='Сектор 1', coords=SQUARE, crop=None, **kwargs):
     return Sector.objects.create(name=name, polygon_coords=coords, crop=crop, **kwargs)
 
 
-def create_sensor(serial='SN-TEMP-1', sensor_type='TEMP', sector=None, **kwargs):
+def create_sensor(serial='SN-TEMP-1', sensor_type='TEMP', sector=None, status='ONLINE', **kwargs):
     return Sensor.objects.create(
         serial_number=serial,
         type=sensor_type,
         sector=sector,
+        status=status,
         offset_x=25,
         offset_y=25,
         **kwargs

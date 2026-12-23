@@ -100,3 +100,17 @@ class ManualControlTest(TestCase):
         self.assertEqual(self.client.post(self.start_url, {'duration': 5}).status_code, 400)
         response = self.client.post(self.start_url, {'duration': 5, 'confirm': 'true'})
         self.assertEqual(response.status_code, 200)
+
+
+class RepairTest(TestCase):
+    def test_only_admin_returns_faulty_actuator(self):
+        actuator = create_actuator(status='FAULTY')
+        url = f'/actuators/{actuator.id}/repair'
+
+        self.client.force_login(create_operator())
+        self.assertEqual(self.client.post(url).status_code, 403)
+
+        self.client.force_login(create_admin())
+        self.assertRedirects(self.client.post(url), '/actuators/')
+        actuator.refresh_from_db()
+        self.assertEqual(actuator.status, Actuator.Status.OFFLINE)

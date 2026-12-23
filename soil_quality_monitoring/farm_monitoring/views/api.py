@@ -28,6 +28,8 @@ def get_active_sensors(request):
             'serial_number': s.serial_number,
             'type': s.type,
             'sector': s.sector_id,
+            'offset_x': s.offset_x,
+            'offset_y': s.offset_y,
             'last_value': last_measurement.value if last_measurement else None,
         })
     return JsonResponse({'sensors': data}, status=200)

@@ -35,8 +35,7 @@ class IngestMeasurementTest(TestCase):
         self.assertEqual(measurement.value, 23.4)
 
     def test_measurement_updates_device_status(self):
-        sensor = create_sensor(serial='SN-1')
-        self.assertEqual(sensor.status, Sensor.Status.OFFLINE)
+        sensor = create_sensor(serial='SN-1', status='OFFLINE')
         ingest_measurement(TOPIC, b'{"value": 23.4}')
         sensor.refresh_from_db()
         self.assertEqual(sensor.status, Sensor.Status.ONLINE)

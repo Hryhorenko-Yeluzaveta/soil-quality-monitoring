@@ -21,6 +21,11 @@
     z-index: 40;
 }
 
+.actuator-pin.placing {
+    pointer-events: none;
+    z-index: 50;
+}
+
 .actuator-pin.running {
     background-color: #43a047;
     animation: actuator-pulse 1.6s infinite;

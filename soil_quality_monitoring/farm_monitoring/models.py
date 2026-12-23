@@ -90,6 +90,15 @@ class Crop(models.Model):
         validators = [MinValueValidator(0.0, message="Не може бути менше 0.")]
     )
 
+    def get_norm(self, sensor_type):
+        norms = {
+            'TEMP': (self.min_temperature, self.max_temperature),
+            'HUM': (self.min_humidity, self.max_humidity),
+            'PH': (self.min_ph, self.max_ph),
+            'NIT': (self.min_nitrogen, self.max_nitrogen),
+        }
+        return norms[sensor_type]
+
     def __str__(self):
         return self.name
 

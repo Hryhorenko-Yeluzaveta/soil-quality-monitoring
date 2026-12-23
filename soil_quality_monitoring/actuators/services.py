@@ -1,18 +1,19 @@
-"""Обмін командами з актуаторами через MQTT.
+# Обмін командами з актуаторами через MQTT.
 
-Сайт надсилає команду в  farm/actuators/<serial>/command:
-    {"command_id": 12, "action": "ON", "duration": 600}   (тривалість у секундах)
-    {"command_id": 12, "action": "OFF"}
+# Сайт надсилає команду в  farm/actuators/<serial>/command:
+#     {"command_id": 12, "action": "ON", "duration": 600}   (тривалість у секундах)
+#     {"command_id": 12, "action": "OFF"}
 
-Актуатор відповідає в  farm/actuators/<serial>/status:
-    {"command_id": 12, "state": "started"}    почав роботу
-    {"command_id": 12, "state": "finished"}   вимкнувся сам, бо минув час
-    {"command_id": 12, "state": "stopped"}    вимкнувся за командою OFF
-    {"state": "heartbeat"}                    "я на зв'язку", надсилається періодично
-"""
+# Актуатор відповідає в  farm/actuators/<serial>/status:
+#     {"command_id": 12, "state": "started"}    почав роботу
+#     {"command_id": 12, "state": "finished"}   вимкнувся сам, бо минув час
+#     {"command_id": 12, "state": "stopped"}    вимкнувся за командою OFF
+#     {"state": "heartbeat"}                    "я на зв'язку", надсилається періодично
+
 import json
 import re
 
+import paho.mqtt
 import paho.mqtt.publish as mqtt_publish
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -41,9 +42,12 @@ def send_to_actuator(actuator, payload):
             qos=settings.MQTT_QOS,
             hostname=settings.MQTT_HOST,
             port=settings.MQTT_PORT,
+            auth={'username': settings.MQTT_USERNAME, 'password': settings.MQTT_PASSWORD},
         )
     except OSError as e:
         raise ActuatorError("Немає зв'язку з MQTT-брокером. Спробуйте пізніше.") from e
+    except paho.mqtt.MQTTException as e:  # брокер відхилив логін чи пароль
+        raise ActuatorError(f"MQTT-брокер відхилив підключення: {e}") from e
 
 
 def start_actuator(actuator, duration, user=None, sensor=None, start_value=None):
@@ -120,6 +124,9 @@ def handle_status(topic, raw_payload):
         raise ActuatorError(f"{serial}: невідома команда {command_id}")
 
     if command.status not in (ActuatorCommand.Status.PENDING, ActuatorCommand.Status.RUNNING):
+        if state == 'started':
+            send_to_actuator(actuator, {'command_id': command.pk, 'action': 'OFF'})
+            return f"{serial}: команда {command.pk} вже закрита, надіслано OFF"
         return f"{serial}: команда {command.pk} вже завершена, повідомлення пропущено"
 
     now = timezone.now()

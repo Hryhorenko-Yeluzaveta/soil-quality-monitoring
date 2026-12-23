@@ -1,0 +1,13 @@
+# Хто що може робити в брокері. Усе, що тут не дозволено, заборонено.
+
+# Сайт і listener: надсилають команди актуаторам, отримують виміри та статуси
+user smartfarm-server
+topic write farm/actuators/+/command
+topic read farm/sensors/+/measurement
+topic read farm/actuators/+/status
+
+# Пристрої (і симулятор): надсилають виміри та статуси, отримують команди
+user smartfarm-device
+topic write farm/sensors/+/measurement
+topic write farm/actuators/+/status
+topic read farm/actuators/+/command

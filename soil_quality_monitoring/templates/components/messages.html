@@ -1,7 +1,7 @@
 {% if messages %}
     <div class="messages-container" style="margin-bottom: 15px;">
         {% for message in messages %}
-            <div class="error-message">
+            <div class="{% if message.tags == 'success' %}success-message{% else %}error-message{% endif %}">
                 {{ message }}
             </div>
         {% endfor %}

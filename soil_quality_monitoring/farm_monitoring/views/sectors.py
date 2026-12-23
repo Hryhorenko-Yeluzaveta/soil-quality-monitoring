@@ -41,23 +41,15 @@ def get_annotated_sectors():
         for sensor in sector.sensors.all():
             sensor.is_critical = False
             sensor.unit = UNITS_MAPPING.get(sensor.type, '')
+            sensor.is_online = sensor.status == Sensor.Status.ONLINE
             val = sensor.latest_value
 
-            if val is None or not crop:
+            if val is None or not crop or not sensor.is_online:
                 continue
 
-            if sensor.type == 'TEMP':
-                if val < crop.min_temperature or val > crop.max_temperature:
-                    sensor.is_critical = True
-            elif sensor.type == 'HUM':
-                if val < crop.min_humidity or val > crop.max_humidity:
-                    sensor.is_critical = True
-            elif sensor.type == 'PH':
-                if val < crop.min_ph or val > crop.max_ph:
-                    sensor.is_critical = True
-            elif sensor.type == 'NIT':
-                if val < crop.min_nitrogen or val > crop.max_nitrogen:
-                    sensor.is_critical = True
+            low, high = crop.get_norm(sensor.type)
+            if val < low or val > high:
+                sensor.is_critical = True
 
             if sensor.is_critical:
                 sector.is_critical = True
@@ -78,7 +70,8 @@ def api_realtime_measurements(request):
                 "latest_value": sensor.latest_value if sensor.latest_value is not None else '—',
                 "unit": sensor.unit,
                 "is_critical": sensor.is_critical,
-                "is_active": sensor.is_active
+                "is_active": sensor.is_active,
+                "is_online": sensor.is_online,
             }
             for sensor in sector.sensors.all()
         ]

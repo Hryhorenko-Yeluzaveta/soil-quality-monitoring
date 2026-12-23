@@ -87,7 +87,7 @@
                     <div class="error-message" style="margin-bottom: 10px">{{ error }}</div>
                 {% endfor %}
 
-                {% include 'components/farm_map.html' with mode='place_sensor' device_name='Актуатор' sectors=sectors form=form %}
+                {% include 'components/farm_map.html' with mode='place_sensor' device_name='Актуатор' pin='actuator' sectors=sectors form=form %}
             </div>
 
             <div class="form-actions">

@@ -26,6 +26,17 @@ body {
     position: relative;
 }
 
+.success-message {
+    background-color: #f1f7ed;
+    border: 1px solid #cfe3c4;
+    color: #2e7d32;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin-top: 8px;
+}
+
 .error-message {
     background-color: #faf5f5;
     border: 1px solid #e8c4c4;

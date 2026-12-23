@@ -110,7 +110,9 @@ document.addEventListener('DOMContentLoaded', function () {
             durationInput.disabled = Boolean(command);
             startBtn.disabled = a.state === 'offline';
             stopBtn.disabled = a.stopping;
-            if (a.state === 'offline' && !command) {
+            if (a.status === 'FAULTY') {
+                hint.textContent = 'Актуатор несправний. Після ремонту адміністратор поверне його в роботу на сторінці «Актуатори».';
+            } else if (a.state === 'offline' && !command) {
                 hint.textContent = "Актуатор не на зв'язку, запустити його зараз не можна.";
             } else if (a.mode === 'AUTOMATIC') {
                 hint.textContent = 'Актуатор працює в автоматичному режимі: ручний запуск треба буде підтвердити.';

@@ -1,5 +1,3 @@
-# To run: python manage.py mqtt_listener
-
 import logging
 import signal
 import socket
@@ -11,7 +9,9 @@ from django.core.management.base import BaseCommand
 import paho.mqtt.client as mqtt
 
 from actuators.services import ActuatorError, handle_status
+from farm_monitoring.models import Measurement
 from farm_monitoring.services.mqtt_ingest import IngestError, ingest_measurement
+from process_control.regulation import regulate
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,7 @@ class Command(BaseCommand):
             clean_session=False,
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
         )
+        client.username_pw_set(settings.MQTT_USERNAME, settings.MQTT_PASSWORD)
         client.reconnect_delay_set(min_delay=1, max_delay=60)
 
         def on_connect(c, userdata, flags, reason_code, properties):
@@ -72,6 +73,11 @@ class Command(BaseCommand):
                     result = ingest_measurement(msg.topic, msg.payload)
                     text = (f"{result.sensor_serial} = {result.value} @ {result.timestamp.isoformat()} "
                             f"(measurement_id={result.measurement_id})")
+                    measurement = Measurement.objects.select_related('sensor__sector__crop').get(
+                        pk=result.measurement_id
+                    )
+                    for event in regulate(measurement):
+                        self.stdout.write(self.style.SUCCESS(f"[auto] {event}"))
             except (IngestError, ActuatorError) as e:
                 self.stderr.write(self.style.WARNING(f"[skip] {msg.topic}: {e}"))
                 return

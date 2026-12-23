@@ -1,7 +1,8 @@
 import json
 from unittest.mock import patch
 
-from django.test import TestCase
+import paho.mqtt
+from django.test import TestCase, override_settings
 
 from actuators.models import ActuatorCommand
 from actuators.services import ActuatorError, handle_status, start_actuator, stop_actuator
@@ -25,6 +26,17 @@ class ActuatorExchangeTest(TestCase):
         topic, payload = publish.call_args.args
         self.assertEqual(topic, 'farm/actuators/AC-1/command')
         self.assertEqual(json.loads(payload), {'command_id': command.pk, 'action': 'ON', 'duration': 600})
+
+    @override_settings(MQTT_USERNAME='site', MQTT_PASSWORD='secret')
+    def test_command_is_sent_with_login(self, publish):
+        start_actuator(self.actuator, duration=10)
+        self.assertEqual(publish.call_args.kwargs['auth'], {'username': 'site', 'password': 'secret'})
+
+    def test_broker_rejects_login(self, publish):
+        publish.side_effect = paho.mqtt.MQTTException('Not authorized')
+        with self.assertRaises(ActuatorError):
+            start_actuator(self.actuator, duration=10)
+        self.assertEqual(ActuatorCommand.objects.count(), 0)
 
     def test_broker_is_unavailable(self, publish):
         publish.side_effect = ConnectionRefusedError

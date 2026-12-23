@@ -9,5 +9,6 @@ urlpatterns = [
     path('delete/<int:pk>', views.ActuatorDeleteView.as_view(), name='actuator_delete'),
     path('<int:pk>/start', views.start_view, name='actuator_start'),
     path('<int:pk>/stop', views.stop_view, name='actuator_stop'),
+    path('<int:pk>/repair', views.ActuatorRepairView.as_view(), name='actuator_repair'),
     path('state', views.api_actuators_state, name='actuators_state'),
 ]

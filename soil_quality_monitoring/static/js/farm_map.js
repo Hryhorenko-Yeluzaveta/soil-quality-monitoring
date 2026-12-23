@@ -91,7 +91,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     ttStatus.className = 'status-badge critical-badge';
                     ttStatus.style.background = '#fdf3f1';
                     ttStatus.style.color = '#b84731';
-                } else if (statusText === 'Вимкнений') {
+                } else if (this.classList.contains('inactive')) {
                     ttStatus.className = 'status-badge';
                     ttStatus.style.background = '#e0e0e0';
                     ttStatus.style.color = '#555';
@@ -189,10 +189,10 @@ document.addEventListener("DOMContentLoaded", function () {
                             pin.classList.add('critical');
                             pin.classList.remove('inactive');
                             pin.setAttribute('data-status', 'Критичний');
-                        } else if (!sensor.is_active) {
+                        } else if (!sensor.is_active || !sensor.is_online) {
                             pin.classList.add('inactive');
                             pin.classList.remove('critical');
-                            pin.setAttribute('data-status', 'Вимкнений');
+                            pin.setAttribute('data-status', sensor.is_active ? "Немає зв'язку" : 'Вимкнений');
                         } else {
                             pin.classList.remove('critical', 'inactive');
                             pin.setAttribute('data-status', 'В нормі');
@@ -434,6 +434,14 @@ document.addEventListener("DOMContentLoaded", function () {
         if (sectorSelect) {
             sectorSelect.addEventListener('change', () => {
                 highlightSector(sectorSelect.value);
+            });
+        }
+
+        const typeSelect = document.querySelector('select[name="type"]');
+        if (typeSelect && ghostPin && ghostPin.classList.contains('actuator-pin')) {
+            typeSelect.addEventListener('change', () => {
+                const icon = ghostPin.querySelector('i');
+                icon.className = typeSelect.value === 'FERTILIZING' ? 'ri-seedling-line' : 'ri-drop-line';
             });
         }
 

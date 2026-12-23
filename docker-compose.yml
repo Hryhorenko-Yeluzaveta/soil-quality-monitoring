@@ -2,6 +2,9 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    command: sh /mosquitto/config/start.sh
+    env_file:
+      - ./soil_quality_monitoring/.env
     ports:
       - "127.0.0.1:1883:1883"
     volumes:
@@ -38,6 +41,15 @@ services:
     depends_on:
       mosquitto:
         condition: service_started
+
+  checker:
+    build: .
+    restart: unless-stopped
+    command: python manage.py check_devices
+    env_file:
+      - ./soil_quality_monitoring/.env
+    environment:
+      DB_HOST: host.docker.internal
 
   simulator:
     build: .

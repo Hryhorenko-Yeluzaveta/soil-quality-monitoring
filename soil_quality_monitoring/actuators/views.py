@@ -2,10 +2,10 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseRedirect, JsonResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
-from django.views.generic import CreateView, DeleteView, ListView, UpdateView
+from django.views.generic import CreateView, DeleteView, ListView, UpdateView, View
 
 from actuators.forms import ActuatorForm
 from actuators.models import Actuator
@@ -86,13 +86,29 @@ class ActuatorDeleteView(AdminRequiredMixin, DeleteView):
         return HttpResponseRedirect(self.success_url)
 
 
+class ActuatorRepairView(AdminRequiredMixin, View):
+    def post(self, request, pk):
+        actuator = get_object_or_404(Actuator, pk=pk, archived=False, status=Actuator.Status.FAULTY)
+        actuator.status = Actuator.Status.OFFLINE
+        actuator.save(update_fields=['status'])
+        messages.success(request, f"Актуатор {actuator} повернуто в роботу. "
+                                  f"Він стане доступним після наступного сигналу від пристрою.")
+        return redirect('actuators')
+
+
 def api_actuators(request):
     if not has_valid_api_key(request):
         return JsonResponse({"error": "Unauthorized device"}, status=403)
 
     actuators = Actuator.objects.filter(archived=False, sector__isnull=False)
     data = [
-        {'serial_number': a.serial_number, 'type': a.type, 'sector': a.sector_id}
+        {
+            'serial_number': a.serial_number,
+            'type': a.type,
+            'sector': a.sector_id,
+            'offset_x': a.offset_x,
+            'offset_y': a.offset_y,
+        }
         for a in actuators
     ]
     return JsonResponse({'actuators': data})
@@ -136,6 +152,7 @@ def actuator_to_dict(actuator):
         'sector': actuator.sector.name,
         'x': actuator.offset_x,
         'y': actuator.offset_y,
+        'status': actuator.status,
         'status_display': actuator.get_status_display(),
         'last_seen_at': actuator.last_seen_at,
         'state': state,
