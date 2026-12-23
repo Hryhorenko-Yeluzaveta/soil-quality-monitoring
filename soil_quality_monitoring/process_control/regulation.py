@@ -1,8 +1,9 @@
 # Автоматичне регулювання (UC-15). Викликається listener'ом після кожного збереженого виміру.
 # Правила:
 #   - вмикаємо актуатор, лише коли показник нижче мінімуму норми культури;
-#   - вимикаємо, коли показник піднявся до мінімуму + 10% ширини норми (запас,
-#     щоб актуатор не вмикався й не вимикався на кожному вимірі);
+#   - вимикаємо, коли показник піднявся до середини норми. Запас від мінімуму
+#     до середини витрачається довго, тому актуатор вмикається рідко й надовго,
+#     а не щохвилини на короткий час;
 #   - якщо після 3 вимірів показник не виріс, зупиняємо запуск як неефективний,
 #     а актуатор позначаємо несправним;
 #   - між запусками робимо паузу 10 хвилин, щоб ґрунт встиг увібрати воду чи добрива.
@@ -16,7 +17,6 @@ from actuators.services import ActuatorError, start_actuator, stop_actuator
 from farm_monitoring.models import Sensor
 
 PAUSE_BETWEEN_STARTS = timedelta(minutes=10)
-HYSTERESIS = 0.1
 MEASUREMENTS_TO_CHECK = 3
 
 ACTUATOR_FOR_SENSOR = {
@@ -63,7 +63,7 @@ def regulate_actuator(actuator, sensor, value, low, high):
             or command.stop_reason):
         return None
 
-    target = low + HYSTERESIS * (high - low)
+    target = (low + high) / 2
     if value >= target:
         stop_actuator(actuator, ActuatorCommand.StopReason.NORM_REACHED)
         return f"{actuator}: норму досягнуто, {sensor} = {value}"

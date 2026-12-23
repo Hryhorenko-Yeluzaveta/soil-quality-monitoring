@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.utils import timezone
 
 from actuators.models import ActuatorCommand
 from actuators.tests.utils import create_actuator
@@ -23,3 +26,9 @@ class ActuatorCommandTest(TestCase):
         self.assertFalse(self.actuator.is_running)
         ActuatorCommand.objects.create(actuator=self.actuator, duration=5)
         self.assertEqual(self.actuator.commands.count(), 2)
+
+    def test_worked_minutes(self):
+        self.assertIsNone(self.command.worked_minutes)
+        self.command.executed_at = timezone.now()
+        self.command.finished_at = self.command.executed_at + timedelta(minutes=4, seconds=10)
+        self.assertEqual(self.command.worked_minutes, 4)

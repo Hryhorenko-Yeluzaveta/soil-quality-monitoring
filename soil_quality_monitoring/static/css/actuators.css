@@ -26,6 +26,21 @@
     z-index: 50;
 }
 
+.sensor-pin.reference {
+    cursor: crosshair;
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+}
+
+.sensor-pin.reference:hover {
+    transform: translate(-50%, -50%);
+}
+
+.sensor-pin.reference.faded {
+    opacity: 0.35;
+}
+
 .actuator-pin.running {
     background-color: #43a047;
     animation: actuator-pulse 1.6s infinite;

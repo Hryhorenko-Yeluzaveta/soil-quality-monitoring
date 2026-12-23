@@ -117,6 +117,12 @@ class ActuatorCommand(models.Model):
     def __str__(self):
         return f"{self.actuator}: {self.get_status_display()}"
 
+    @property
+    def worked_minutes(self):
+        if self.executed_at is None or self.finished_at is None:
+            return None
+        return round((self.finished_at - self.executed_at).total_seconds() / 60)
+
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "Команда актуатора"

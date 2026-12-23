@@ -439,10 +439,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const typeSelect = document.querySelector('select[name="type"]');
         if (typeSelect && ghostPin && ghostPin.classList.contains('actuator-pin')) {
-            typeSelect.addEventListener('change', () => {
-                const icon = ghostPin.querySelector('i');
-                icon.className = typeSelect.value === 'FERTILIZING' ? 'ri-seedling-line' : 'ri-drop-line';
-            });
+            const showActuatorType = () => {
+                const fertilizing = typeSelect.value === 'FERTILIZING';
+                ghostPin.querySelector('i').className = fertilizing ? 'ri-seedling-line' : 'ri-drop-line';
+                const neededSensor = fertilizing ? 'NIT' : 'HUM';
+                document.querySelectorAll('.sensor-pin.reference').forEach(pin => {
+                    pin.classList.toggle('faded', !!typeSelect.value && pin.dataset.sensorType !== neededSensor);
+                });
+            };
+            typeSelect.addEventListener('change', showActuatorType);
+            showActuatorType();
         }
 
         canvas.addEventListener('mousemove', function (e) {

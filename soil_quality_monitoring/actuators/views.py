@@ -127,6 +127,7 @@ def command_to_dict(command):
         'status_display': command.get_status_display(),
         'stop_reason': command.get_stop_reason_display(),
         'duration': command.duration,
+        'worked': command.worked_minutes,
         'who': command_author(command),
         'created_at': command.created_at,
         'executed_at': command.executed_at,

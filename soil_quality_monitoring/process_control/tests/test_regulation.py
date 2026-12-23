@@ -34,13 +34,13 @@ class AutoRegulationTest(TestCase):
         command = ActuatorCommand.objects.get()
         self.assertEqual((command.sensor, command.start_value, command.user), (self.sensor, 35, None))
 
-    def test_stops_with_margin_above_minimum(self, publish):
+    def test_stops_at_middle_of_norm(self, publish):
         command = self.start_running()
-        self.measure(41)
+        self.measure(45)
         command.refresh_from_db()
         self.assertEqual(command.stop_reason, '')
 
-        self.measure(44)
+        self.measure(50)
         command.refresh_from_db()
         self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.NORM_REACHED)
 

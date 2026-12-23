@@ -51,6 +51,11 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function durationText(c) {
+        if (c.worked === null) return `на ${c.duration} хв`;
+        return c.worked === 0 ? 'працював менше хвилини' : `працював ${c.worked} хв`;
+    }
+
     function renderCommands(commands) {
         const list = document.getElementById('am-commands');
         list.replaceChildren();
@@ -70,7 +75,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const status = document.createElement('strong');
             status.textContent = c.status_display;
             const details = document.createElement('span');
-            details.textContent = `${formatTime(c.created_at)} · ${c.who} · ${c.duration} хв`;
+            details.textContent = `${formatTime(c.created_at)} · ${c.who} · ${durationText(c)}`;
             textWrap.append(status, details);
             info.appendChild(textWrap);
             const reason = document.createElement('span');
