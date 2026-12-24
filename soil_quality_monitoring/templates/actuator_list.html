@@ -63,6 +63,11 @@
                     <span>до {{ actuator.max_duration }} хв</span>
                 </div>
 
+                <div class="sensor-info-group coords-info" title="Витрата за хвилину">
+                    <i class="ri-dashboard-3-line"></i>
+                    <span>{{ actuator.flow_rate|floatformat:"-2" }} л/хв</span>
+                </div>
+
                 <div class="sensor-info-group status-info">
                     {% if actuator.status != 'ONLINE' %}
                         <span class="badge badge-offline">{{ actuator.get_status_display }}</span>

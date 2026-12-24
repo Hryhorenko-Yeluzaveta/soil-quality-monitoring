@@ -208,8 +208,10 @@ def send_status(client, serial, state, command_id=None):
 
 def send_heartbeats(client):
     for actuator in actuators:
-        if actuator['serial_number'] not in SILENT_ACTUATORS:
-            send_status(client, actuator['serial_number'], 'heartbeat')
+        serial = actuator['serial_number']
+        if serial not in SILENT_ACTUATORS:
+            payload = {'state': 'heartbeat', 'command_id': running.get(serial, {}).get('command_id')}
+            client.publish(f"{MQTT_ACTUATOR_PREFIX}/{serial}/status", json.dumps(payload), qos=MQTT_QOS)
 
 
 def finish_expired_commands(client):

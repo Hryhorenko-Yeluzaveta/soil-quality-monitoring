@@ -222,6 +222,27 @@ class Measurement(models.Model):
     value = models.FloatField()
     timestamp = models.DateTimeField(default=timezone.now)
 
+    crop = models.ForeignKey(
+        Crop,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="measurements",
+        verbose_name="Культура"
+    )
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.crop_id is None and self.sensor.sector is not None:
+            self.crop = self.sensor.sector.crop
+        super().save(*args, **kwargs)
+
+    @property
+    def is_normal(self):
+        if self.crop is None:
+            return None
+        low, high = self.crop.get_norm(self.sensor.type)
+        return low <= self.value <= high
+
     class Meta:
         indexes = [
             models.Index(fields=["sensor", "timestamp"]),

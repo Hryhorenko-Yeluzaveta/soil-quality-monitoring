@@ -8,6 +8,7 @@ def actuator_form_data(sector, **changes):
         'serial_number': 'AC-1',
         'mode': 'MANUAL',
         'max_duration': 30,
+        'flow_rate': 20,
         'offset_x': 25,
         'offset_y': 25,
     }

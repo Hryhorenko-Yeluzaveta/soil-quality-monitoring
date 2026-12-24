@@ -26,6 +26,12 @@ class Actuator(Device):
         validators=[MinValueValidator(1)],
         verbose_name="Макс. тривалість роботи"
     )
+    flow_rate = models.FloatField(
+        default=10,
+        validators=[MinValueValidator(0.01)],
+        help_text="л/хв: води для поливу або розчину добрив (з паспорта пристрою)",
+        verbose_name="Витрата за хвилину"
+    )
 
     @property
     def required_sensor_type(self):
@@ -67,6 +73,7 @@ class ActuatorCommand(models.Model):
         INEFFECTIVE = 'INEFFECTIVE', 'Показник не змінюється'
         NO_ACK = 'NO_ACK', 'Пристрій не підтвердив команду'
         CONNECTION_LOST = 'CONNECTION_LOST', "Втрачено зв'язок"
+        INTERRUPTED = 'INTERRUPTED', "Пристрій перервав роботу"
 
     actuator = models.ForeignKey(
         Actuator,
@@ -113,9 +120,27 @@ class ActuatorCommand(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Створено")
     executed_at = models.DateTimeField(null=True, blank=True, verbose_name="Початок роботи")
     finished_at = models.DateTimeField(null=True, blank=True, verbose_name="Завершено")
+    amount = models.FloatField(
+        null=True,
+        blank=True,
+        help_text="л води або розчину добрив",
+        verbose_name="Витрачено ресурсу"
+    )
 
     def __str__(self):
         return f"{self.actuator}: {self.get_status_display()}"
+
+    def save(self, *args, **kwargs):
+        if self.finished_at is not None and self.amount is None:
+            self.amount = self.calculate_amount()
+        super().save(*args, **kwargs)
+
+    def calculate_amount(self):
+        if self.executed_at is None:
+            return 0
+        minutes = (self.finished_at - self.executed_at).total_seconds() / 60
+        minutes = min(minutes, self.duration)
+        return round(minutes * self.actuator.flow_rate, 2)
 
     @property
     def worked_minutes(self):

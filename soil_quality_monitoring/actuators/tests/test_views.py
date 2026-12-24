@@ -52,7 +52,7 @@ class ActuatorsApiTest(TestCase):
         self.assertEqual(self.client.get('/api/actuators').status_code, 403)
         response = self.client.get('/api/actuators', headers={'X-API-Key': 'secret-key'})
         self.assertEqual(response.json()['actuators'], [
-            {'serial_number': 'AC-1', 'type': 'IRRIGATION', 'sector': sector.id},
+            {'serial_number': 'AC-1', 'type': 'IRRIGATION', 'sector': sector.id, 'offset_x': 25, 'offset_y': 25},
         ])
 
 

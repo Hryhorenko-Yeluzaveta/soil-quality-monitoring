@@ -1,8 +1,10 @@
 from django.db import IntegrityError
 from django.test import TestCase
 
-from farm_monitoring.models import Sensor, User
-from farm_monitoring.tests.utils import create_admin, create_employee, create_operator, create_sector, create_sensor
+from farm_monitoring.models import Measurement, Sensor, User
+from farm_monitoring.tests.utils import (
+    create_admin, create_crop, create_employee, create_operator, create_sector, create_sensor,
+)
 
 
 class UserModelTest(TestCase):
@@ -36,3 +38,34 @@ class SensorModelTest(TestCase):
         create_sensor(serial='SN-1', archived=True)
         create_sensor(serial='SN-1')
         self.assertEqual(Sensor.objects.filter(serial_number='SN-1').count(), 2)
+
+
+class MeasurementCropTest(TestCase):
+    def setUp(self):
+        self.sector = create_sector(crop=create_crop())
+        self.sensor = create_sensor(serial='SN-HUM-1', sensor_type='HUM', sector=self.sector)
+
+    def test_remembers_crop(self):
+        measurement = Measurement.objects.create(sensor=self.sensor, value=35)
+        self.assertEqual(measurement.crop, self.sector.crop)
+        self.assertFalse(measurement.is_normal)
+
+    def test_old_measurement_keeps_crop_after_change(self):
+        old_crop = self.sector.crop
+        measurement = Measurement.objects.create(sensor=self.sensor, value=50)
+
+        self.sector.crop = create_crop(name='Інша', min_humidity=70, max_humidity=80)
+        self.sector.save()
+        new_measurement = Measurement.objects.create(sensor=self.sensor, value=50)
+
+        measurement.refresh_from_db()
+        self.assertEqual(measurement.crop, old_crop)
+        self.assertTrue(measurement.is_normal)
+        self.assertFalse(new_measurement.is_normal)
+
+    def test_without_crop_norm_is_unknown(self):
+        self.sector.crop = None
+        self.sector.save()
+        measurement = Measurement.objects.create(sensor=self.sensor, value=50)
+        self.assertIsNone(measurement.crop)
+        self.assertIsNone(measurement.is_normal)

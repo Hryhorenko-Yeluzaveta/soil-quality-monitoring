@@ -15,6 +15,10 @@ def status(command_id, state):
     return json.dumps({'command_id': command_id, 'state': state})
 
 
+def heartbeat(command_id):
+    return json.dumps({'state': 'heartbeat', 'command_id': command_id})
+
+
 @patch('actuators.services.mqtt_publish.single')
 class ActuatorExchangeTest(TestCase):
     def setUp(self):
@@ -55,7 +59,7 @@ class ActuatorExchangeTest(TestCase):
         command = start_actuator(self.actuator, duration=10)
 
         handle_status(STATUS_TOPIC, status(command.pk, 'started'))
-        handle_status(STATUS_TOPIC, status(command.pk, 'started'))  # повтор не заважає
+        handle_status(STATUS_TOPIC, status(command.pk, 'started'))
         command.refresh_from_db()
         self.assertEqual(command.status, ActuatorCommand.Status.RUNNING)
         self.assertIsNotNone(command.executed_at)
@@ -76,3 +80,22 @@ class ActuatorExchangeTest(TestCase):
         command.refresh_from_db()
         self.assertEqual(command.status, ActuatorCommand.Status.CANCELLED)
         self.assertFalse(self.actuator.is_running)
+
+    def test_heartbeat_closes_forgotten_command(self, publish):
+        command = start_actuator(self.actuator, duration=10)
+        handle_status(STATUS_TOPIC, status(command.pk, 'started'))
+        handle_status(STATUS_TOPIC, heartbeat(command.pk))
+        self.assertTrue(self.actuator.is_running)
+
+        handle_status(STATUS_TOPIC, heartbeat(None))
+        command.refresh_from_db()
+        self.assertEqual(command.status, ActuatorCommand.Status.FAILED)
+        self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.INTERRUPTED)
+        self.assertIsNotNone(command.amount)
+
+    def test_heartbeat_with_closed_command_sends_off(self, publish):
+        command = ActuatorCommand.objects.create(
+            actuator=self.actuator, duration=10, status=ActuatorCommand.Status.CANCELLED,
+        )
+        handle_status(STATUS_TOPIC, heartbeat(command.pk))
+        self.assertEqual(json.loads(publish.call_args.args[1]), {'command_id': command.pk, 'action': 'OFF'})

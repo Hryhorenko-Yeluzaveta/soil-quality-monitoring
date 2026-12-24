@@ -53,7 +53,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function durationText(c) {
         if (c.worked === null) return `на ${c.duration} хв`;
-        return c.worked === 0 ? 'працював менше хвилини' : `працював ${c.worked} хв`;
+        const worked = c.worked === 0 ? 'працював менше хвилини' : `працював ${c.worked} хв`;
+        return `${worked} · ${formatAmount(c.amount)} л`;
+    }
+
+    function formatAmount(amount) {
+        return Number(amount).toLocaleString('uk-UA', {maximumFractionDigits: 1});
     }
 
     function renderCommands(commands) {

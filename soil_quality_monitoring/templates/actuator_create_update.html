@@ -75,6 +75,15 @@
                             <div class="error-message">{{ error }}</div>
                         {% endfor %}
                     </div>
+
+                    <div class="form-group">
+                        <label for="{{ form.flow_rate.id_for_label }}">Витрата, л/хв</label>
+                        {{ form.flow_rate }}
+                        <span class="input-hint">Скільки літрів води або розчину добрив подає пристрій за хвилину. Вказано в його паспорті.</span>
+                        {% for error in form.flow_rate.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
                 </div>
             </div>
 

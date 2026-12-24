@@ -8,7 +8,8 @@
 #     {"command_id": 12, "state": "started"}    почав роботу
 #     {"command_id": 12, "state": "finished"}   вимкнувся сам, бо минув час
 #     {"command_id": 12, "state": "stopped"}    вимкнувся за командою OFF
-#     {"state": "heartbeat"}                    "я на зв'язку", надсилається періодично
+#     {"command_id": 12, "state": "heartbeat"}  "я на зв'язку", надсилається періодично;
+#                                               command_id — команда, яку виконує зараз, або null
 
 import json
 import re
@@ -94,6 +95,28 @@ def stop_actuator(actuator, reason=ActuatorCommand.StopReason.OPERATOR):
     return command
 
 
+def check_heartbeat(actuator, data):
+    serial = actuator.serial_number
+    if 'command_id' not in data:
+        return f"{serial}: на зв'язку"
+
+    device_command_id = data['command_id']
+    running = actuator.commands.filter(status=ActuatorCommand.Status.RUNNING).first()
+    if running is not None and running.pk != device_command_id:
+        running.status = ActuatorCommand.Status.FAILED
+        running.stop_reason = ActuatorCommand.StopReason.INTERRUPTED
+        running.finished_at = timezone.now()
+        running.save()
+        return f"{serial}: пристрій не виконує команду {running.pk}, її закрито"
+
+    active = actuator.active_command
+    if device_command_id is not None and (active is None or active.pk != device_command_id):
+        send_to_actuator(actuator, {'command_id': device_command_id, 'action': 'OFF'})
+        return f"{serial}: працює за закритою командою {device_command_id}, надіслано OFF"
+
+    return f"{serial}: на зв'язку"
+
+
 def handle_status(topic, raw_payload):
     match = STATUS_TOPIC.match(topic)
     if not match:
@@ -114,7 +137,7 @@ def handle_status(topic, raw_payload):
     actuator.mark_seen()
     state = data.get('state')
     if state == 'heartbeat':
-        return f"{serial}: на зв'язку"
+        return check_heartbeat(actuator, data)
 
     command_id = data.get('command_id')
     if not isinstance(command_id, int):

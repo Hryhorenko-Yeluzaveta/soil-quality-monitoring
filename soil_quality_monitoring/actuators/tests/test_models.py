@@ -32,3 +32,28 @@ class ActuatorCommandTest(TestCase):
         self.command.executed_at = timezone.now()
         self.command.finished_at = self.command.executed_at + timedelta(minutes=4, seconds=10)
         self.assertEqual(self.command.worked_minutes, 4)
+
+    def test_amount_is_counted_when_finished(self):
+        self.actuator.flow_rate = 20
+        self.actuator.save()
+        self.command.executed_at = timezone.now()
+        self.command.finished_at = self.command.executed_at + timedelta(minutes=3)
+        self.command.status = ActuatorCommand.Status.SUCCESS
+        self.command.save()
+        self.assertEqual(self.command.amount, 60)
+
+        self.actuator.flow_rate = 50
+        self.actuator.save()
+        self.command.save()
+        self.assertEqual(self.command.amount, 60)
+
+    def test_amount_is_limited_by_duration(self):
+        self.command.executed_at = timezone.now() - timedelta(minutes=40)
+        self.command.finished_at = timezone.now()
+        self.command.save()
+        self.assertEqual(self.command.amount, 10 * self.actuator.flow_rate)
+
+    def test_not_started_command_spends_nothing(self):
+        self.command.finished_at = timezone.now()
+        self.command.save()
+        self.assertEqual(self.command.amount, 0)

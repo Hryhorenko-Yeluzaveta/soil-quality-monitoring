@@ -36,11 +36,11 @@ class AutoRegulationTest(TestCase):
 
     def test_stops_at_middle_of_norm(self, publish):
         command = self.start_running()
-        self.measure(45)
+        self.measure(50)
         command.refresh_from_db()
         self.assertEqual(command.stop_reason, '')
 
-        self.measure(50)
+        self.measure(55)
         command.refresh_from_db()
         self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.NORM_REACHED)
 
