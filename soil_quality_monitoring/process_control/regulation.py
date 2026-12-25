@@ -1,13 +1,3 @@
-# Автоматичне регулювання (UC-15). Викликається listener'ом після кожного збереженого виміру.
-# Правила:
-#   - вмикаємо актуатор, лише коли показник нижче мінімуму норми культури;
-#   - вимикаємо, коли показник піднявся до середини норми. Запас від мінімуму
-#     до середини витрачається довго, тому актуатор вмикається рідко й надовго,
-#     а не щохвилини на короткий час;
-#   - якщо після 3 вимірів показник не виріс, зупиняємо запуск як неефективний,
-#     а актуатор позначаємо несправним;
-#   - між запусками робимо паузу 10 хвилин, щоб ґрунт встиг увібрати воду чи добрива.
-
 from datetime import timedelta
 
 from django.utils import timezone
@@ -41,6 +31,8 @@ def regulate(measurement):
 
     events = []
     for actuator in actuators:
+        if actuator.zone_sensor() != sensor:
+            continue
         try:
             event = regulate_actuator(actuator, sensor, measurement.value, low, high)
         except ActuatorError as e:

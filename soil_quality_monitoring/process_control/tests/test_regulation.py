@@ -60,3 +60,15 @@ class AutoRegulationTest(TestCase):
         self.actuator.refresh_from_db()
         self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.INEFFECTIVE)
         self.assertEqual(self.actuator.status, Actuator.Status.FAULTY)
+
+    def test_actuator_listens_only_to_its_zone(self, publish):
+        far = create_sensor(serial='SN-HUM-2', sensor_type='HUM', sector=self.sensor.sector)
+        far.offset_x, far.offset_y = 39, 39
+        far.save()
+        self.assertEqual(self.actuator.zone_sensor(), self.sensor)
+
+        regulate(Measurement.objects.create(sensor=far, value=10))
+        self.assertFalse(ActuatorCommand.objects.exists())
+
+        self.measure(10)
+        self.assertEqual(ActuatorCommand.objects.get().sensor, self.sensor)

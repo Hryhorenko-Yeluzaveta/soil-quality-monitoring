@@ -95,17 +95,22 @@
             {% endfor %}
         {% endif %}
 
-        {% if mode == 'place_sensor' and pin == 'actuator' %}
+        {% if mode == 'place_sensor' %}
             {% for sector in sectors %}
                 {% for sensor in sector.sensors.all %}
-                    <div class="sensor-pin reference {% if sensor.is_critical %}critical{% elif not sensor.is_online %}inactive{% endif %}"
+                    {% if pin == 'actuator' or sensor.pk != form.instance.pk %}
+                    <div class="sensor-pin reference {% if pin != 'actuator' %}faded{% endif %} {% if sensor.is_critical %}critical{% elif not sensor.is_online %}inactive{% endif %}"
                          style="left: {{ sensor.offset_x|stringformat:'s' }}%; top: {{ sensor.offset_y|stringformat:'s' }}%;"
                          data-sensor-type="{{ sensor.type }}"
                          title="{{ sensor.serial_number }} — {{ sensor.get_type_display }}">
                         <i class="ri-sensor-line"></i>
                     </div>
+                    {% endif %}
                 {% endfor %}
             {% endfor %}
+        {% endif %}
+
+        {% if mode == 'place_sensor' and pin == 'actuator' %}
             <div class="actuator-pin idle placing" id="ghost-pin" style="display:none;">
                 <i class="{% if form.type.value == 'FERTILIZING' %}ri-seedling-line{% else %}ri-drop-line{% endif %}"></i>
             </div>

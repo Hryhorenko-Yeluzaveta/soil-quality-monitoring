@@ -66,9 +66,13 @@
             const toastMsg = document.getElementById('toast-message');
             const closeToastBtn = document.getElementById('close-toast-btn');
 
+            let hideTimer = null;
+
             function showToast(message) {
                 if (message) toastMsg.textContent = message;
                 toast.classList.add('show');
+                clearTimeout(hideTimer);
+                hideTimer = setTimeout(() => toast.classList.remove('show'), 15000);
             }
 
             if (closeToastBtn) {
@@ -77,33 +81,39 @@
                 });
             }
 
+            function alreadyShown() {
+                return JSON.parse(sessionStorage.getItem('criticalShown') || '[]');
+            }
+
             async function fetchRealtimeSensors() {
                 try {
                     const response = await fetch('/api/sectors/realtime/');
                     if (!response.ok) return;
 
                     const data = await response.json();
-                    const sectors = data.sectors || [];
-
-                    let criticalSensors = [];
-
-                    sectors.forEach(sector => {
-                        if (sector.is_critical) {
-                            sector.sensors_info.forEach(sensor => {
-                                if (sensor.is_critical) {
-                                    criticalSensors.push(`${sensor.serial} (${sensor.type}: ${sensor.latest_value} ${sensor.unit})`);
-                                }
-                            });
-                        }
+                    const critical = [];
+                    (data.sectors || []).forEach(sector => {
+                        sector.sensors_info.forEach(sensor => {
+                            if (sensor.is_critical) {
+                                critical.push({
+                                    serial: sensor.serial,
+                                    text: `${sensor.serial} (${sensor.type}: ${sensor.latest_value} ${sensor.unit})`,
+                                });
+                            }
+                        });
                     });
 
-                    if (criticalSensors.length > 0) {
-                        const message = `Поза нормою: ${criticalSensors.join(', ')}!`;
-                        showToast(message);
-                    } else {
+                    const shown = alreadyShown();
+                    const fresh = critical.filter(sensor => !shown.includes(sensor.serial));
+                    sessionStorage.setItem('criticalShown', JSON.stringify(critical.map(sensor => sensor.serial)));
+
+                    if (fresh.length > 0) {
+                        const listed = fresh.slice(0, 5).map(sensor => sensor.text).join(', ');
+                        const more = fresh.length > 5 ? ` і ще ${fresh.length - 5}` : '';
+                        showToast(`Поза нормою: ${listed}${more}!`);
+                    } else if (critical.length === 0) {
                         toast.classList.remove('show');
                     }
-
                 } catch (error) {
                     console.error("Помилка при отриманні даних сенсорів:", error);
                 }

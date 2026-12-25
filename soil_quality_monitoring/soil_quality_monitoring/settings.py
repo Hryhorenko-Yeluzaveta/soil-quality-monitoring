@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'farm_monitoring.apps.FarmMonitoringConfig',
     'actuators.apps.ActuatorsConfig',
     'process_control.apps.ProcessControlConfig',
+    'analytics.apps.AnalyticsConfig',
 ]
 
 MIDDLEWARE = [

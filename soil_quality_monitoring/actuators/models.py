@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -35,14 +36,25 @@ class Actuator(Device):
 
     @property
     def required_sensor_type(self):
-        """Сенсор, за показниками якого актуатор працює автоматично."""
         if self.type == self.Type.IRRIGATION:
             return Sensor.Type.HUMIDITY
         return Sensor.Type.NITROGEN
 
+    def zone_sensor(self):
+        width, height = settings.FARM_MAP_SIZE
+
+        def distance(sensor):
+            dx = (sensor.offset_x - self.offset_x) * width
+            dy = (sensor.offset_y - self.offset_y) * height
+            return dx * dx + dy * dy
+
+        sensors = Sensor.objects.filter(
+            sector=self.sector_id, type=self.required_sensor_type, is_active=True, archived=False,
+        )
+        return min(sensors, key=distance, default=None)
+
     @property
     def active_command(self):
-        """Команда, яка ще не завершена, або None."""
         return self.commands.filter(
             status__in=[ActuatorCommand.Status.PENDING, ActuatorCommand.Status.RUNNING]
         ).first()
@@ -57,8 +69,6 @@ class Actuator(Device):
 
 
 class ActuatorCommand(models.Model):
-    """Один запуск актуатора: від надсилання команди до зупинки."""
-
     class Status(models.TextChoices):
         PENDING = 'PENDING', 'Очікує підтвердження'
         RUNNING = 'RUNNING', 'Виконується'

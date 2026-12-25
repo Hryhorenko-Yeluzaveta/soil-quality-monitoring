@@ -335,7 +335,8 @@ polygon.ghost-polygon {
 .sector-tooltip {
     position: fixed;
     background: #fff;
-    width: 220px;
+    min-width: 220px;
+    max-width: 300px;
     border-radius: 12px;
     box-shadow: 0 10px 30px rgba(0,0,0,0.15);
     padding: 15px;
@@ -358,6 +359,7 @@ polygon.ghost-polygon {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     margin-bottom: 12px;
     border-bottom: 1px solid #f0f0f0;
     padding-bottom: 8px;
@@ -373,6 +375,7 @@ polygon.ghost-polygon {
     font-size: 0.75rem;
     padding: 3px 8px;
     border-radius: 20px;
+    white-space: nowrap;
     background: #f4f6f0;
     color: var(--sidebar-bg);
     font-weight: 600;

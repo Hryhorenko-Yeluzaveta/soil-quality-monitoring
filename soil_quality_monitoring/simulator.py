@@ -1,28 +1,3 @@
-# Симулятор ферми: сенсори надсилають виміри, актуатори виконують команди.
-
-# Кожні 15 секунд симулятор:
-#   1. бере з сайту список сенсорів і актуаторів разом із їхнім розташуванням;
-#   2. завершує роботу актуаторів, у яких минув час;
-#   3. змінює погоду й стан ґрунту біля кожного сенсора;
-#   4. надсилає виміри сенсорів і heartbeat актуаторів.
-
-# Модель ґрунту:
-#   - температура йде за добовим циклом за київським часом (найтепліше о 15:00,
-#     найхолодніше о 3:00), плюс спільна для ферми погода й невелика різниця між
-#     місцями. Тому сусідні сенсори показують близькі значення і не «розбігаються»;
-#   - вологість падає швидше в теплу пору, дощ іде кілька хвилин і зволожує всю ферму;
-#   - азот поступово витрачається, дощ трохи вимиває його;
-#   - pH майже не змінюється;
-#   - полив і добрива діють лише в радіусі ACTUATOR_RADIUS_M від актуатора:
-#     до FULL_EFFECT_RADIUS_M повністю, далі все слабше. Межі секторів воді байдужі.
-
-# Висихання прискорене, щоб зміни було видно за хвилини, а не за дні.
-# Радіус існує лише в симуляції: з реальними пристроями сенсори просто покажуть те,
-# що відбувається з ґрунтом насправді.
-
-# Для демонстрації збоїв у .env можна вказати серійні номери через кому:
-#   BROKEN_ACTUATORS — відповідають на команди, але ґрунт не змінюють (наприклад, забився шланг);
-#   SILENT_ACTUATORS — нічого не отримують і не відповідають (втрачено зв'язок).
 
 import json
 import math
@@ -58,17 +33,29 @@ MQTT_CLIENT_ID = f"{os.getenv('MQTT_CLIENT_ID_PREFIX', 'smartfarm')}-simulator-{
 PUBLISH_INTERVAL_SECONDS = 15
 
 TIMEZONE = ZoneInfo('Europe/Kyiv')
-SOIL_TEMP_AVERAGE = 20.0
-SOIL_TEMP_AMPLITUDE = 4.0
+SOIL_TEMP_AVERAGE = 11.0
+SOIL_TEMP_AMPLITUDE = 3.0
 WARMEST_HOUR = 15
+SEASON_AMPLITUDE = 11.0
+WARMEST_DAY = 200
+COLD_SOIL = 5.0
+WARM_SOIL = 20.0
 
-RAIN_PROBABILITY = 0.01
+SIMULATION_SPEED = float(os.getenv('SIMULATION_SPEED') or 1)
+ACTUATOR_MAX_SPEED = 15
+
+HUMIDITY_LOSS_PER_HOUR = (0.15, 0.4)
+NITROGEN_USE_PER_HOUR = (0.05, 0.15)
+RAIN_PER_HOUR = 0.012
+RAIN_HOURS = (0.5, 3.0)
+RAIN_HUMIDITY_PER_HOUR = (1.0, 2.0)
+RISE_PER_MINUTE = {'HUM': 0.25, 'NIT': 1.5}
 
 MAP_WIDTH_M = 1978
 MAP_HEIGHT_M = 1112
 
-ACTUATOR_RADIUS_M = 250
-FULL_EFFECT_RADIUS_M = 100
+ACTUATOR_RADIUS_M = 120
+FULL_EFFECT_RADIUS_M = 50
 
 
 def serials_from_env(name):
@@ -88,7 +75,8 @@ actuators = []
 soil = {}
 ph_baseline = {}
 running = {}
-weather = {'offset': 0.0, 'rain_left': 0}
+quiet = False
+weather = {'offset': 0.0, 'rain_hours': 0.0}
 
 def fetch(path, key):
     response = requests.get(f'{WEB_BASE_URL}{path}', headers=HEADERS, timeout=5)
@@ -117,26 +105,33 @@ def load_devices():
             ph_baseline.pop(serial, None)
 
 
-def daily_temperature():
-    now = datetime.now(TIMEZONE)
-    hour = now.hour + now.minute / 60
-    return SOIL_TEMP_AVERAGE + SOIL_TEMP_AMPLITUDE * math.cos(2 * math.pi * (hour - WARMEST_HOUR) / 24)
+def soil_temperature(moment):
+    moment = moment.astimezone(TIMEZONE)
+    day = moment.timetuple().tm_yday
+    hour = moment.hour + moment.minute / 60
+    season = SOIL_TEMP_AVERAGE + SEASON_AMPLITUDE * math.cos(2 * math.pi * (day - WARMEST_DAY) / 365)
+    return season + SOIL_TEMP_AMPLITUDE * math.cos(2 * math.pi * (hour - WARMEST_HOUR) / 24)
 
 
 def microclimate(serial):
     return random.Random(serial).uniform(-1.0, 1.0)
 
 
-def update_weather():
-    weather['offset'] += random.uniform(-0.2, 0.2) - 0.05 * weather['offset']
+def update_weather(hours):
+    weather['offset'] += -weather['offset'] * hours / 12 + random.gauss(0, 0.6) * math.sqrt(hours)
 
-    if weather['rain_left'] > 0:
-        weather['rain_left'] -= 1
-        if weather['rain_left'] == 0:
-            print("[weather] Дощ закінчився")
-    elif random.random() < RAIN_PROBABILITY:
-        weather['rain_left'] = random.randint(4, 12)
-        print("[weather] Пішов дощ")
+    if weather['rain_hours'] > 0:
+        weather['rain_hours'] -= hours
+        if weather['rain_hours'] <= 0:
+            log("[weather] Дощ закінчився")
+    elif random.random() < RAIN_PER_HOUR * hours:
+        weather['rain_hours'] = random.uniform(*RAIN_HOURS)
+        log("[weather] Пішов дощ")
+
+
+def log(message):
+    if not quiet:
+        print(message)
 
 
 def distance_m(a, b):
@@ -152,19 +147,23 @@ def actuator_effect(sensor):
         if (AFFECTED_SENSOR[actuator['type']] != sensor['type']
                 or serial not in running or serial in BROKEN_ACTUATORS):
             continue
-        distance = distance_m(actuator, sensor)
-        if distance <= FULL_EFFECT_RADIUS_M:
-            effect += 1.0
-        elif distance < ACTUATOR_RADIUS_M:
-            effect += (ACTUATOR_RADIUS_M - distance) / (ACTUATOR_RADIUS_M - FULL_EFFECT_RADIUS_M)
+        effect += effect_share(distance_m(actuator, sensor))
     return min(effect, 1.0)
 
 
-def update_soil():
-    update_weather()
-    raining = weather['rain_left'] > 0
-    air = daily_temperature() + weather['offset'] - (1.5 if raining else 0.0)
-    drying = max(0.3, air / SOIL_TEMP_AVERAGE)
+def effect_share(distance):
+    if distance <= FULL_EFFECT_RADIUS_M:
+        return 1.0
+    if distance < ACTUATOR_RADIUS_M:
+        return (ACTUATOR_RADIUS_M - distance) / (ACTUATOR_RADIUS_M - FULL_EFFECT_RADIUS_M)
+    return 0.0
+
+
+def update_soil(moment, hours, work_minutes=0.0):
+    update_weather(hours)
+    raining = weather['rain_hours'] > 0
+    air = soil_temperature(moment) + weather['offset'] - (1.5 if raining else 0.0)
+    activity = max(0.15, (air - COLD_SOIL) / (WARM_SOIL - COLD_SOIL))
 
     for sensor in sensors:
         serial, kind = sensor['serial_number'], sensor['type']
@@ -172,19 +171,20 @@ def update_soil():
 
         if kind == 'TEMP':
             target = air + microclimate(serial)
-            value += 0.1 * (target - value) + random.uniform(-0.1, 0.1)
+            value += (target - value) * min(1.0, hours) + random.gauss(0, 0.3) * math.sqrt(hours)
         elif kind == 'HUM':
-            value -= random.uniform(0.2, 0.5) * drying
+            value -= random.uniform(*HUMIDITY_LOSS_PER_HOUR) * activity * value / 100 * hours
             if raining:
-                value += random.uniform(1.5, 3.0)
-            value += random.uniform(3.0, 4.0) * actuator_effect(sensor)
+                value += random.uniform(*RAIN_HUMIDITY_PER_HOUR) * hours
+            value += RISE_PER_MINUTE['HUM'] * work_minutes * actuator_effect(sensor)
         elif kind == 'PH':
-            value += 0.05 * (ph_baseline[serial] - value) + random.uniform(-0.02, 0.02)
+            value += (ph_baseline[serial] - value) * min(1.0, hours / 10) + random.gauss(0, 0.02) * math.sqrt(hours)
         elif kind == 'NIT':
-            value -= random.uniform(0.05, 0.3)
+            if sensor['has_crop']:
+                value -= random.uniform(*NITROGEN_USE_PER_HOUR) * activity * hours
             if raining:
-                value -= random.uniform(0.0, 0.3)
-            value += random.uniform(3.0, 4.0) * actuator_effect(sensor)
+                value -= random.uniform(0.0, 0.1) * hours
+            value += RISE_PER_MINUTE['NIT'] * work_minutes * actuator_effect(sensor)
 
         low, high = LIMITS[kind]
         soil[serial] = max(low, min(high, value))
@@ -272,7 +272,14 @@ def build_mqtt_client() -> mqtt.Client:
     return client
 
 
+def demo_moment():
+    now = datetime.now(TIMEZONE)
+    return now if SIMULATION_SPEED == 1 else now.replace(month=7)
+
+
 def main():
+    if SIMULATION_SPEED != 1:
+        print(f"[demo] Прискорений режим: природа в {SIMULATION_SPEED:g} разів швидша")
     if BROKEN_ACTUATORS or SILENT_ACTUATORS:
         print(f"[demo] Зламані: {sorted(BROKEN_ACTUATORS)}, без зв'язку: {sorted(SILENT_ACTUATORS)}")
 
@@ -282,7 +289,9 @@ def main():
             try:
                 load_devices()
                 finish_expired_commands(client)
-                update_soil()
+                update_soil(demo_moment(),
+                            hours=PUBLISH_INTERVAL_SECONDS / 3600 * SIMULATION_SPEED,
+                            work_minutes=PUBLISH_INTERVAL_SECONDS / 60 * min(SIMULATION_SPEED, ACTUATOR_MAX_SPEED))
                 publish_measurements(client)
                 send_heartbeats(client)
             except requests.RequestException as e:
