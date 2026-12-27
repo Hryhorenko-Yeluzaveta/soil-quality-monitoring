@@ -37,6 +37,9 @@ class User(AbstractUser):
     def can_control_actuators(self):
         return self.role == self.ROLE_OPERATOR or self.is_admin()
 
+    def can_see_analytics(self):
+        return self.role == self.ROLE_OPERATOR or self.is_admin()
+
 class Crop(models.Model):
     class Category(models.TextChoices):
         BERRIES = 'Berries', 'Ягоди'

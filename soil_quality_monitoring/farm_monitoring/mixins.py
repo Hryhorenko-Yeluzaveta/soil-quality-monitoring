@@ -10,3 +10,8 @@ class AdminRequiredMixin(UserPassesTestMixin):
         if self.request.user.is_authenticated:
             raise PermissionDenied("У вас немає прав для перегляду цієї сторінки.")
         return super().handle_no_permission()
+
+
+class OperatorRequiredMixin(AdminRequiredMixin):
+    def test_func(self):
+        return self.request.user.is_authenticated and self.request.user.can_see_analytics()

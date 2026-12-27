@@ -38,6 +38,14 @@
                     <span>Актуатори</span>
                 </a>
             </li>
+        {% if user.can_see_analytics %}
+            <li>
+                <a href="{% url 'analytics' %}" class="nav-link {% if '/analytics' in request.path %}active{% endif %}">
+                    <i class="ri-line-chart-line"></i>
+                    <span>Аналітика</span>
+                </a>
+            </li>
+        {% endif %}
         {% if user.is_admin %}
             <li>
                 <a href="/users" class="nav-link {% if '/users' in request.path %}active{% endif %}">

@@ -127,7 +127,8 @@ def run(actuator, sensor, moment, crops):
 
     reached = simulator.soil[sensor.serial_number] >= (low + high) / 2
     return ActuatorCommand(
-        actuator=actuator, sensor=sensor, start_value=round(value, 2), duration=actuator.max_duration,
+        actuator=actuator, sensor=sensor, crop=crops[sensor.sector_id], start_value=round(value, 2),
+        duration=actuator.max_duration,
         status=ActuatorCommand.Status.SUCCESS,
         stop_reason=ActuatorCommand.StopReason.NORM_REACHED if reached else ActuatorCommand.StopReason.MAX_DURATION,
         executed_at=moment, finished_at=moment + timedelta(minutes=minutes),

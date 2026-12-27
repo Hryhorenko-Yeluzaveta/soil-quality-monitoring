@@ -6,6 +6,7 @@ from django.urls import path, include
 from django.views.generic import TemplateView
 
 from actuators import views as actuator_views
+from analytics.views import AnalyticsView
 from farm_monitoring.views import crops, api, sensors, sectors, users
 from farm_monitoring.views.sectors import api_realtime_measurements
 
@@ -34,6 +35,7 @@ urlpatterns = [
     path('sectors/delete/<int:pk>', sectors.SectorDeleteView.as_view(), name="sector_delete"),
 
     path('actuators/', include('actuators.urls')),
+    path('analytics/', AnalyticsView.as_view(), name='analytics'),
 
     path('api/sensors', api.get_active_sensors, name='get_sensors'),
     path('api/actuators', actuator_views.api_actuators, name='get_actuators'),

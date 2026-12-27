@@ -1,0 +1,130 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Аналітика | SmartFarm{% endblock %}
+
+{% block body %}
+    <div class="page-header analytics-header">
+        <div>
+            <h1>Аналітика</h1>
+            <p class="analytics-subtitle">
+                {{ filters.start|date:"j E Y" }} — {{ filters.end|date:"j E Y" }}
+                · порівняння з {{ previous.start|date:"j E" }} — {{ previous.end|date:"j E Y" }}
+            </p>
+        </div>
+    </div>
+
+    <form method="get" class="analytics-filters" id="analyticsFilters">
+        <div class="filter-scroll">
+            {% for code, name in periods %}
+                <button type="submit" name="period" value="{{ code }}"
+                        class="filter-pill {% if filters.period == code %}active{% endif %}">{{ name }}</button>
+            {% endfor %}
+        </div>
+
+        <div class="analytics-fields">
+            <label class="analytics-field">
+                <span>З</span>
+                <input type="date" name="start" value="{{ filters.start|date:'Y-m-d' }}">
+            </label>
+            <label class="analytics-field">
+                <span>По</span>
+                <input type="date" name="end" value="{{ filters.end|date:'Y-m-d' }}">
+            </label>
+            <label class="analytics-field">
+                <span>Сектор</span>
+                <select name="sector">
+                    <option value="">Усі сектори</option>
+                    {% for sector in sectors %}
+                        <option value="{{ sector.pk }}" {% if filters.sector == sector %}selected{% endif %}>{{ sector.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="analytics-field">
+                <span>Культура</span>
+                <select name="crop">
+                    <option value="">Усі культури</option>
+                    {% for crop in crops %}
+                        <option value="{{ crop.pk }}" {% if filters.crop == crop %}selected{% endif %}>{{ crop.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="analytics-field">
+                <span>Показник</span>
+                <select name="metric">
+                    {% for code, name in metrics %}
+                        <option value="{{ code }}" {% if filters.metric == code %}selected{% endif %}>{{ name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        </div>
+    </form>
+
+    <div class="kpi-grid">
+        {% for card in cards %}
+            <div class="kpi-card">
+                <div class="kpi-top">
+                    <div class="kpi-icon"><i class="{{ card.icon }}"></i></div>
+                    <span class="kpi-title">{{ card.title }}</span>
+                </div>
+
+                <div class="kpi-value">
+                    {% if card.value is None %}
+                        —
+                    {% else %}
+                        {{ card.value|floatformat:card.format }}{% if card.unit %}<span class="kpi-unit">{{ card.unit }}</span>{% endif %}
+                    {% endif %}
+                </div>
+
+                <div class="kpi-bottom">
+                    {% if card.change is not None %}
+                        <span class="kpi-change {{ card.mood }}">
+                            {% if card.change > 0 %}<i class="ri-arrow-up-line"></i>{% elif card.change < 0 %}<i class="ri-arrow-down-line"></i>{% endif %}
+                            {{ card.change_size|floatformat:1 }} {{ card.change_unit }}
+                        </span>
+                    {% else %}
+                        <span class="kpi-change neutral">немає даних для порівняння</span>
+                    {% endif %}
+                    {% if card.note %}<span class="kpi-note">{{ card.note }}</span>{% endif %}
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    <div class="chart-grid">
+        <div class="chart-card">
+            <div class="chart-header">
+                <h2>Вода на полив</h2>
+                <span>кожен стовпчик — {{ charts.resources.step }}, кольори — сектори</span>
+            </div>
+            <div class="chart-box"><canvas id="waterChart"></canvas></div>
+        </div>
+        <div class="chart-card">
+            <div class="chart-header">
+                <h2>Розчин добрив</h2>
+                <span>кожен стовпчик — {{ charts.resources.step }}, кольори — сектори</span>
+            </div>
+            <div class="chart-box"><canvas id="fertilizerChart"></canvas></div>
+        </div>
+        <div class="chart-card wide">
+            <div class="chart-header">
+                <h2>{{ charts.metric.name }}: як змінювався показник</h2>
+                <span>
+                    середнє, розкид між сенсорами і норма культури
+                    {% if charts.norm_hint %}· у секторів різні культури й різні норми, тому щоб побачити норму, оберіть сектор або культуру{% endif %}
+                </span>
+            </div>
+            <div class="chart-box tall"><canvas id="metricChart"></canvas></div>
+        </div>
+    </div>
+
+    {{ charts|json_script:"chartData" }}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="{% static 'js/analytics_charts.js' %}"></script>
+    <script>
+        // Фільтри застосовуються одразу після вибору
+        document.querySelectorAll('#analyticsFilters input, #analyticsFilters select').forEach(field => {
+            field.addEventListener('change', () => field.form.submit());
+        });
+    </script>
+{% endblock %}

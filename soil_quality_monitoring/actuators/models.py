@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
-from farm_monitoring.models import Device, Sensor, User
+from farm_monitoring.models import Crop, Device, Sensor, User
 
 
 class Actuator(Device):
@@ -109,6 +109,15 @@ class ActuatorCommand(models.Model):
         help_text="Сенсор, за показником якого працює актуатор",
         verbose_name="Сенсор"
     )
+    crop = models.ForeignKey(
+        Crop,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="actuator_commands",
+        help_text="Культура в секторі на момент запуску",
+        verbose_name="Культура"
+    )
     start_value = models.FloatField(null=True, blank=True, verbose_name="Показник на початку")
     duration = models.PositiveIntegerField(
         help_text="у хвилинах",
@@ -141,6 +150,8 @@ class ActuatorCommand(models.Model):
         return f"{self.actuator}: {self.get_status_display()}"
 
     def save(self, *args, **kwargs):
+        if self._state.adding and self.crop_id is None and self.actuator.sector is not None:
+            self.crop = self.actuator.sector.crop
         if self.finished_at is not None and self.amount is None:
             self.amount = self.calculate_amount()
         super().save(*args, **kwargs)
