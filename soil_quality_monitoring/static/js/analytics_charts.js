@@ -114,6 +114,22 @@ function drawMetricChart() {
     });
 }
 
+const resourceBoxes = {
+    waterChart: document.getElementById('waterChart').parentElement,
+    fertilizerChart: document.getElementById('fertilizerChart').parentElement,
+};
+
+document.querySelectorAll('.chart-switch button').forEach(button => {
+    button.addEventListener('click', () => {
+        document.querySelectorAll('.chart-switch button').forEach(other => other.classList.remove('active'));
+        button.classList.add('active');
+        document.getElementById('resourceTitle').textContent = button.dataset.title;
+        for (const [id, box] of Object.entries(resourceBoxes)) {
+            box.hidden = id !== button.dataset.chart;
+        }
+    });
+});
+
 drawResourceChart('waterChart', chartData.resources.water, 'м³');
 drawResourceChart('fertilizerChart', chartData.resources.fertilizer, 'л');
 drawMetricChart();

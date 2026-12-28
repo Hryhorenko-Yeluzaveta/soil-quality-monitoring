@@ -12,6 +12,10 @@
                 · порівняння з {{ previous.start|date:"j E" }} — {{ previous.end|date:"j E Y" }}
             </p>
         </div>
+        <a href="{% url 'analytics_export' %}?{{ request.GET.urlencode }}" class="btn-primary">
+            <i class="ri-download-2-line"></i>
+            <span>Експорт CSV</span>
+        </a>
     </div>
 
     <form method="get" class="analytics-filters" id="analyticsFilters">
@@ -60,6 +64,84 @@
         </div>
     </form>
 
+    <div class="chart-grid">
+        <div class="chart-card">
+            <div class="chart-header">
+                <h2>Як працювали актуатори</h2>
+                <span>усі запуски за період і чому вони завершилися</span>
+            </div>
+
+            {% if actuators %}
+                <div class="mini-stats">
+                    <div class="mini-stat">
+                        <span class="mini-value">{{ actuators.total }}</span>
+                        <span class="mini-label">запусків</span>
+                    </div>
+                    <div class="mini-stat">
+                        <span class="mini-value">{{ actuators.success_share|floatformat:0 }}%</span>
+                        <span class="mini-label">успішних</span>
+                    </div>
+                    <div class="mini-stat">
+                        <span class="mini-value">{{ actuators.automatic_share|floatformat:0 }}%</span>
+                        <span class="mini-label">автоматично</span>
+                    </div>
+                    <div class="mini-stat">
+                        <span class="mini-value">{% if actuators.average_minutes is None %}—{% else %}{{ actuators.average_minutes|floatformat:0 }} хв{% endif %}</span>
+                        <span class="mini-label">в середньому</span>
+                    </div>
+                </div>
+
+                <div class="reason-list">
+                    {% for reason in actuators.reasons %}
+                        <div class="reason-row">
+                            <div class="reason-text">
+                                <span>{{ reason.name }}</span>
+                                <span class="muted">{{ reason.count }} · {{ reason.share|floatformat:0 }}%</span>
+                            </div>
+                            <div class="reason-bar"><div style="width: {{ reason.share|floatformat:0 }}%"></div></div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="chart-empty small"><i class="ri-remote-control-line"></i>Актуатори не запускалися</div>
+            {% endif %}
+        </div>
+
+        <div class="chart-card">
+            <div class="chart-header">
+                <h2>Збої актуаторів</h2>
+                <span>пристрої з невдалими запусками — їх варто перевірити</span>
+            </div>
+
+            {% if actuators.problems %}
+                <div class="table-scroll">
+                    <table class="compare-table">
+                        <thead>
+                            <tr>
+                                <th>Актуатор</th>
+                                <th>Сектор</th>
+                                <th class="number">Збоїв</th>
+                                <th>Найчастіша причина</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in actuators.problems %}
+                                <tr>
+                                    <td class="name">{{ row.actuator__serial_number }}</td>
+                                    <td>{{ row.actuator__sector__name|default:"—" }}</td>
+                                    <td class="number">{{ row.failed }} з {{ row.launches }}</td>
+                                    <td class="muted">{{ row.reason }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="chart-empty small good"><i class="ri-checkbox-circle-line"></i>Збоїв не було</div>
+            {% endif %}
+        </div>
+    </div>
+
     <div class="kpi-grid">
         {% for card in cards %}
             <div class="kpi-card">
@@ -92,29 +174,68 @@
     </div>
 
     <div class="chart-grid">
-        <div class="chart-card">
-            <div class="chart-header">
-                <h2>Вода на полив, м³</h2>
-                <span>кожен стовпчик — {{ charts.resources.step }}, кольори — сектори</span>
+        <div class="chart-card wide">
+            <div class="chart-header with-switch">
+                <div>
+                    <h2 id="resourceTitle">Вода на полив, м³</h2>
+                    <span>кожен стовпчик — {{ charts.resources.step }}, кольори — сектори</span>
+                </div>
+                <div class="chart-switch">
+                    <button type="button" class="filter-pill active" data-chart="waterChart" data-title="Вода на полив, м³">Вода</button>
+                    <button type="button" class="filter-pill" data-chart="fertilizerChart" data-title="Розчин добрив, л">Добрива</button>
+                </div>
             </div>
-            <div class="chart-box"><canvas id="waterChart"></canvas></div>
-        </div>
-        <div class="chart-card">
-            <div class="chart-header">
-                <h2>Розчин добрив, л</h2>
-                <span>кожен стовпчик — {{ charts.resources.step }}, кольори — сектори</span>
-            </div>
-            <div class="chart-box"><canvas id="fertilizerChart"></canvas></div>
+            <div class="chart-box tall"><canvas id="waterChart"></canvas></div>
+            <div class="chart-box tall" hidden><canvas id="fertilizerChart"></canvas></div>
         </div>
         <div class="chart-card wide">
             <div class="chart-header">
                 <h2>{{ charts.metric.name }}: як змінювався показник</h2>
-                <span>
-                    середнє, розкид між сенсорами і норма культури
-                    {% if charts.norm_hint %}· у секторів різні культури й різні норми, тому щоб побачити норму, оберіть сектор або культуру{% endif %}
-                </span>
+                {% if charts.norm_hint %}<span>у секторів різні культури й різні норми, тому щоб побачити норму, оберіть сектор або культуру</span>{% endif %}
             </div>
             <div class="chart-box tall"><canvas id="metricChart"></canvas></div>
+        </div>
+
+        <div class="chart-card wide">
+            <div class="chart-header">
+                <h2>Відхилення від норми: {{ charts.metric.name|lower }}</h2>
+                <span>сенсори, які найдовше показували значення поза нормою культури</span>
+            </div>
+
+            {% if deviations %}
+                <div class="table-scroll">
+                    <table class="compare-table">
+                        <thead>
+                            <tr>
+                                <th>Сенсор</th>
+                                <th>Сектор</th>
+                                <th>Культура</th>
+                                <th class="number">Норма, {{ unit }}</th>
+                                <th class="number">Найнижче</th>
+                                <th class="number">Найвище</th>
+                                <th class="number">Поза нормою</th>
+                                <th>Останнє відхилення</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in deviations %}
+                                <tr>
+                                    <td class="name">{{ row.sensor__serial_number }}</td>
+                                    <td>{{ row.sensor__sector__name|default:"—" }}</td>
+                                    <td class="muted">{{ row.crop__name }}</td>
+                                    <td class="number muted">{{ row.norm_low|floatformat:"-1" }} – {{ row.norm_high|floatformat:"-1" }}</td>
+                                    <td class="number {% if row.low < row.norm_low %}alert{% endif %}">{{ row.low|floatformat:1 }}</td>
+                                    <td class="number {% if row.high > row.norm_high %}alert{% endif %}">{{ row.high|floatformat:1 }}</td>
+                                    <td class="number">{{ row.hours|floatformat:0 }} год</td>
+                                    <td class="muted">{{ row.last_wrong|date:"d.m.Y H:i" }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="chart-empty small good"><i class="ri-checkbox-circle-line"></i>Усі значення були в нормі</div>
+            {% endif %}
         </div>
     </div>
 

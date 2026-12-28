@@ -195,20 +195,21 @@ def resource_chart(filters):
         values = series[row['actuator__type']].setdefault(row['actuator__sector__name'], [0] * len(days))
         values[position[row['bucket'].date()]] += round(row['total'] or 0)
 
-    totals = {}
-    for by_sector in series.values():
-        for sector, values in by_sector.items():
-            totals[sector] = totals.get(sector, 0) + sum(values)
-    main = sorted(totals, key=totals.get, reverse=True)[:MAIN_SECTORS]
-    water = group_others(series[Actuator.Type.IRRIGATION], main)
+    water_main = biggest(series[Actuator.Type.IRRIGATION])
+    fertilizer_main = biggest(series[Actuator.Type.FERTILIZING])
+    water = group_others(series[Actuator.Type.IRRIGATION], water_main)
 
     return {
         'labels': [day.strftime('%d.%m') for day in days],
         'step': 'тиждень' if by_week else 'день',
-        'sectors': main,
+        'sectors': water_main + [sector for sector in fertilizer_main if sector not in water_main],
         'water': {sector: [cubic_meters(liters) for liters in values] for sector, values in water.items()},
-        'fertilizer': group_others(series[Actuator.Type.FERTILIZING], main),
+        'fertilizer': group_others(series[Actuator.Type.FERTILIZING], fertilizer_main),
     }
+
+
+def biggest(by_sector):
+    return sorted(by_sector, key=lambda sector: sum(by_sector[sector]), reverse=True)[:MAIN_SECTORS]
 
 
 def group_others(by_sector, main):
@@ -242,3 +243,97 @@ def metric_chart(filters):
         chart['norm_low'].append(norm[0])
         chart['norm_high'].append(norm[1])
     return chart
+
+
+def actuator_stats(filters):
+    commands = filters.commands()
+    total = commands.count()
+    if not total:
+        return None
+
+    statuses = dict(commands.values_list('status').annotate(count=Count('id')))
+    average = commands.aggregate(time=Avg(F('finished_at') - F('executed_at')))['time']
+    reasons = [
+        {'name': ActuatorCommand.StopReason(row['stop_reason']).label, 'count': row['count'],
+         'share': row['count'] / total * 100}
+        for row in commands.exclude(stop_reason='').values('stop_reason').annotate(count=Count('id')).order_by('-count')
+    ]
+
+    problems = (commands.values('actuator', 'actuator__serial_number', 'actuator__sector__name')
+                .annotate(launches=Count('id'),
+                          failed=Count('id', filter=Q(status=ActuatorCommand.Status.FAILED)))
+                .filter(failed__gt=0).order_by('-failed')[:5])
+    for row in problems:
+        reason = (commands.filter(actuator=row['actuator'], status=ActuatorCommand.Status.FAILED)
+                  .values('stop_reason').annotate(count=Count('id')).order_by('-count').first())
+        row['reason'] = ActuatorCommand.StopReason(reason['stop_reason']).label if reason['stop_reason'] else '—'
+
+    return {
+        'total': total,
+        'success_share': statuses.get(ActuatorCommand.Status.SUCCESS, 0) / total * 100,
+        'failed': statuses.get(ActuatorCommand.Status.FAILED, 0),
+        'cancelled': statuses.get(ActuatorCommand.Status.CANCELLED, 0),
+        'automatic_share': commands.filter(user__isnull=True).count() / total * 100,
+        'average_minutes': average.total_seconds() / 60 if average else None,
+        'reasons': reasons,
+        'problems': list(problems),
+    }
+
+
+def deviations(filters, limit=10):
+    metric = filters.metric
+    out_of_norm = ~in_norm_condition(metric)
+    rows = (filters.measurements().filter(sensor__type=metric, crop__isnull=False)
+            .values('sensor__serial_number', 'sensor__sector__name', 'crop', 'crop__name')
+            .annotate(total=Count('id'), wrong=Count('id', filter=out_of_norm),
+                      low=Min('value'), high=Max('value'),
+                      first=Min('timestamp'), last=Max('timestamp'), last_wrong=Max('timestamp', filter=out_of_norm))
+            .filter(wrong__gt=0))
+    norms = {crop.pk: crop.get_norm(metric) for crop in Crop.objects.all()}
+
+    result = []
+    for row in rows:
+        hours = (row['last'] - row['first']).total_seconds() / 3600
+        row['hours'] = row['wrong'] / row['total'] * hours
+        row['norm_low'], row['norm_high'] = norms[row['crop']]
+        result.append(row)
+    result.sort(key=lambda row: row['hours'], reverse=True)
+    return result[:limit]
+
+
+def daily_report(filters):
+    in_norm = Q()
+    for metric in Sensor.Type.values:
+        in_norm |= Q(sensor__type=metric) & in_norm_condition(metric)
+
+    measurements = (filters.measurements().filter(sensor__sector__isnull=False)
+                    .annotate(day=TruncDay('timestamp'))
+                    .values('day', 'sensor__sector__name', 'crop__name', 'sensor__type')
+                    .annotate(average=Avg('value'), total=Count('id'), normal=Count('id', filter=in_norm)))
+    commands = (filters.commands().filter(actuator__sector__isnull=False)
+                .annotate(day=TruncDay('executed_at'))
+                .values('day', 'actuator__sector__name', 'crop__name', 'actuator__type')
+                .annotate(amount=Sum('amount')))
+
+    days = {}
+    for row in measurements:
+        key = (row['day'].date(), row['sensor__sector__name'], row['crop__name'])
+        day = days.setdefault(key, {'total': 0, 'normal': 0})
+        day[row['sensor__type']] = row['average']
+        if row['crop__name']:
+            day['total'] += row['total']
+            day['normal'] += row['normal']
+    for row in commands:
+        key = (row['day'].date(), row['actuator__sector__name'], row['crop__name'])
+        days.setdefault(key, {'total': 0, 'normal': 0})[row['actuator__type']] = row['amount'] or 0
+
+    rows = []
+    for (day, sector, crop), values in sorted(days.items(), key=lambda item: (item[0][0], item[0][1], item[0][2] or '')):
+        rows.append([
+            day.strftime('%d.%m.%Y'), sector, crop or '—',
+            *[values.get(metric) for metric in Sensor.Type.values],
+            100 - values['normal'] / values['total'] * 100 if values['total'] else None,
+            values.get(Actuator.Type.IRRIGATION, 0) / 1000,
+            values.get(Actuator.Type.FERTILIZING, 0),
+        ])
+    return rows

@@ -6,8 +6,8 @@ from django.utils import timezone
 
 from actuators.models import ActuatorCommand
 from actuators.tests.utils import create_actuator
-from analytics.stats import (Filters, group_others, hours_out_of_norm, metric_chart, per_unit_of_rise, resource_chart,
-                             used)
+from analytics.stats import (Filters, actuator_stats, daily_report, deviations, group_others, hours_out_of_norm,
+                             metric_chart, per_unit_of_rise, resource_chart, used)
 from farm_monitoring.models import Measurement
 from farm_monitoring.tests.utils import (create_crop, create_employee, create_operator, create_sector,
                                          create_sensor)
@@ -21,6 +21,16 @@ class AnalyticsPageTest(TestCase):
 
         self.client.force_login(create_employee())
         self.assertEqual(self.client.get('/analytics/').status_code, 403)
+
+    def test_export_csv(self):
+        self.client.force_login(create_operator())
+        response = self.client.get('/analytics/export/?period=week')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('attachment', response['Content-Disposition'])
+        self.assertTrue(response.content.decode('utf-8').startswith('\ufeffДата;Сектор'))
+
+        self.client.force_login(create_employee())
+        self.assertEqual(self.client.get('/analytics/export/').status_code, 403)
 
     def test_page_works_with_filters(self):
         self.client.force_login(create_operator())
@@ -95,6 +105,56 @@ class StatsTest(TestCase):
         self.assertEqual(metric['low'], [30])
         self.assertEqual(metric['high'], [50])
         self.assertEqual(metric['norm_low'], [40])
+
+    def command(self, status, reason='', user=None):
+        return ActuatorCommand.objects.create(
+            actuator=self.actuator, duration=30, status=status, stop_reason=reason, user=user,
+            executed_at=self.now - timedelta(minutes=50), finished_at=self.now - timedelta(minutes=40))
+
+    def test_actuator_stats(self):
+        self.assertIsNone(actuator_stats(Filters(QueryDict('period=week'))))
+
+        Status, Reason = ActuatorCommand.Status, ActuatorCommand.StopReason
+        self.command(Status.SUCCESS, Reason.NORM_REACHED)
+        self.command(Status.SUCCESS, Reason.NORM_REACHED)
+        self.command(Status.FAILED, Reason.INEFFECTIVE)
+        self.command(Status.CANCELLED, Reason.OPERATOR, user=create_operator())
+
+        stats = actuator_stats(Filters(QueryDict('period=week')))
+        self.assertEqual(stats['total'], 4)
+        self.assertEqual(stats['success_share'], 50)
+        self.assertEqual(stats['automatic_share'], 75)
+        self.assertEqual(stats['average_minutes'], 10)
+        self.assertEqual(stats['reasons'][0]['name'], 'Досягнуто норми')
+        self.assertEqual(stats['problems'][0]['failed'], 1)
+        self.assertEqual(stats['problems'][0]['reason'], 'Показник не змінюється')
+
+    def test_deviations(self):
+        for value, hours_ago in ((50, 4), (30, 3), (80, 2), (60, 1), (65, 0)):
+            self.measure(value, hours_ago * 60)
+
+        row = deviations(Filters(QueryDict('period=week')))[0]
+        self.assertEqual(row['sensor__serial_number'], 'SN-HUM-1')
+        self.assertEqual((row['low'], row['high']), (30, 80))
+        self.assertEqual((row['norm_low'], row['norm_high']), (40, 70))
+        self.assertAlmostEqual(row['hours'], 1.6)
+
+        self.assertEqual(deviations(Filters(QueryDict('period=week&metric=NIT'))), [])
+
+    def test_daily_report(self):
+        self.measure(30, 2)
+        self.measure(50, 1)
+        self.command(ActuatorCommand.Status.SUCCESS)
+
+        rows = daily_report(Filters(QueryDict('period=week')))
+        self.assertEqual(len(rows), 1)
+        day, sector, crop, temperature, humidity, ph, nitrogen, out_of_norm, water, fertilizer = rows[0]
+        self.assertEqual((sector, crop), (self.sector.name, self.crop.name))
+        self.assertIsNone(temperature)
+        self.assertEqual(humidity, 40)
+        self.assertEqual(out_of_norm, 50)
+        self.assertEqual(water, 0.1)
+        self.assertEqual(fertilizer, 0)
 
 
 class GroupOthersTest(TestCase):
