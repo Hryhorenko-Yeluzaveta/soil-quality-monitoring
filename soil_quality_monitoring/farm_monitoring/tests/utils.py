@@ -25,6 +25,7 @@ def crop_form_data(**changes):
         'min_temperature': 15, 'max_temperature': 30,
         'min_ph': 6, 'max_ph': 7,
         'min_nitrogen': 20, 'max_nitrogen': 60,
+        'sowing_month': 5, 'harvest_month': 9,
     }
     data.update(changes)
     return data

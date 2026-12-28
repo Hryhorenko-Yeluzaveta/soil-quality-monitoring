@@ -148,6 +148,30 @@
                 </div>
             </div>
 
+            <div class="param-card">
+                <div class="param-header">
+                    <i class="ri-calendar-line icon"></i>
+                    <span>Сезон вирощування</span>
+                </div>
+                <div class="range-inputs">
+                    <div class="input-col">
+                        <label>Посів</label>
+                        {{ form.sowing_month }}
+                        {% for error in form.sowing_month.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                    <div class="separator">-</div>
+                    <div class="input-col">
+                        <label>Збір</label>
+                        {{ form.harvest_month }}
+                        {% for error in form.harvest_month.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
         </div>
 
         <div class="form-actions">

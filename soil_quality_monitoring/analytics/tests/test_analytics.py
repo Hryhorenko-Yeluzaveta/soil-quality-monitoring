@@ -6,7 +6,8 @@ from django.utils import timezone
 
 from actuators.models import ActuatorCommand
 from actuators.tests.utils import create_actuator
-from analytics.stats import Filters, hours_out_of_norm, metric_chart, per_unit_of_rise, resource_chart, used
+from analytics.stats import (Filters, group_others, hours_out_of_norm, metric_chart, per_unit_of_rise, resource_chart,
+                             used)
 from farm_monitoring.models import Measurement
 from farm_monitoring.tests.utils import (create_crop, create_employee, create_operator, create_sector,
                                          create_sensor)
@@ -88,9 +89,15 @@ class StatsTest(TestCase):
 
         resources = resource_chart(filters)
         self.assertEqual(len(resources['labels']), 7)
-        self.assertEqual(sum(resources['water'][self.sector.name]), 100)
+        self.assertEqual(sum(resources['water'][self.sector.name]), 0.1)
 
         metric = metric_chart(filters)
         self.assertEqual(metric['low'], [30])
         self.assertEqual(metric['high'], [50])
         self.assertEqual(metric['norm_low'], [40])
+
+
+class GroupOthersTest(TestCase):
+    def test_small_sectors_go_to_others(self):
+        by_sector = {'A': [1, 2], 'B': [3, 4], 'C': [5, 6]}
+        self.assertEqual(group_others(by_sector, ['B']), {'B': [3, 4], 'Інші': [6, 8]})

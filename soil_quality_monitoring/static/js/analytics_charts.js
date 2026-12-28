@@ -15,7 +15,7 @@ function showEmpty(canvasId) {
     box.innerHTML = '<div class="chart-empty"><i class="ri-bar-chart-2-line"></i>Немає даних за цей період</div>';
 }
 
-function drawResourceChart(canvasId, bySector) {
+function drawResourceChart(canvasId, bySector, unit) {
     const sectors = Object.keys(chartData.colors).filter(name => name in bySector);
     if (sectors.length === 0) {
         showEmpty(canvasId);
@@ -42,14 +42,14 @@ function drawResourceChart(canvasId, bySector) {
             scales: {
                 x: {stacked: true, grid: {display: false}, ticks: {maxRotation: 0, autoSkipPadding: 12}},
                 y: {stacked: true, grid: {color: '#eee'}, border: {display: false},
-                    ticks: {callback: value => formatNumber(value) + ' л'}},
+                    ticks: {callback: value => formatNumber(value) + ' ' + unit}},
             },
             plugins: {
                 tooltip: {
                     filter: item => item.raw > 0,
                     callbacks: {
-                        label: item => ` ${item.dataset.label}: ${formatNumber(item.raw)} л`,
-                        footer: items => 'Разом: ' + formatNumber(items.reduce((sum, item) => sum + item.raw, 0)) + ' л',
+                        label: item => ` ${item.dataset.label}: ${formatNumber(item.raw)} ${unit}`,
+                        footer: items => 'Разом: ' + formatNumber(items.reduce((sum, item) => sum + item.raw, 0)) + ' ' + unit,
                     },
                 },
             },
@@ -114,6 +114,6 @@ function drawMetricChart() {
     });
 }
 
-drawResourceChart('waterChart', chartData.resources.water);
-drawResourceChart('fertilizerChart', chartData.resources.fertilizer);
+drawResourceChart('waterChart', chartData.resources.water, 'м³');
+drawResourceChart('fertilizerChart', chartData.resources.fertilizer, 'л');
 drawMetricChart();

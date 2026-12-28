@@ -27,6 +27,16 @@ class SectorModelTest(TestCase):
         sector = create_sector()
         self.assertEqual(sector.centroid, (25, 25))
 
+    def test_label_point_inside_l_shape(self):
+        sector = create_sector(coords=[[0, 0], [10, 0], [10, 50], [60, 50], [60, 60], [0, 60]])
+        x, y = sector.label_point()
+        self.assertTrue(50 < y < 60)
+
+    def test_label_point_avoids_devices(self):
+        sector = create_sector(coords=[[0, 0], [100, 0], [100, 10], [0, 10]])
+        x, y = sector.label_point([(50, 5)])
+        self.assertFalse(45 < x < 55)
+
 
 class SensorModelTest(TestCase):
     def test_active_sensors_cannot_have_same_serial(self):

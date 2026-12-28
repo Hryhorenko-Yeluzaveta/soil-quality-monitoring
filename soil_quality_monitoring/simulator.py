@@ -51,11 +51,11 @@ RAIN_HOURS = (0.5, 3.0)
 RAIN_HUMIDITY_PER_HOUR = (1.0, 2.0)
 RISE_PER_MINUTE = {'HUM': 0.25, 'NIT': 1.5}
 
-MAP_WIDTH_M = 1978
-MAP_HEIGHT_M = 1112
+MAP_WIDTH_M = 544
+MAP_HEIGHT_M = 306
 
-ACTUATOR_RADIUS_M = 120
-FULL_EFFECT_RADIUS_M = 50
+ACTUATOR_RADIUS_M = 65
+FULL_EFFECT_RADIUS_M = 25
 
 
 def serials_from_env(name):
@@ -75,7 +75,6 @@ actuators = []
 soil = {}
 ph_baseline = {}
 running = {}
-quiet = False
 weather = {'offset': 0.0, 'rain_hours': 0.0}
 
 def fetch(path, key):
@@ -123,15 +122,10 @@ def update_weather(hours):
     if weather['rain_hours'] > 0:
         weather['rain_hours'] -= hours
         if weather['rain_hours'] <= 0:
-            log("[weather] Дощ закінчився")
+            print("[weather] Дощ закінчився")
     elif random.random() < RAIN_PER_HOUR * hours:
         weather['rain_hours'] = random.uniform(*RAIN_HOURS)
-        log("[weather] Пішов дощ")
-
-
-def log(message):
-    if not quiet:
-        print(message)
+        print("[weather] Пішов дощ")
 
 
 def distance_m(a, b):
@@ -147,8 +141,14 @@ def actuator_effect(sensor):
         if (AFFECTED_SENSOR[actuator['type']] != sensor['type']
                 or serial not in running or serial in BROKEN_ACTUATORS):
             continue
-        effect += effect_share(distance_m(actuator, sensor))
+        effect += actuator_share(actuator, sensor)
     return min(effect, 1.0)
+
+
+def actuator_share(actuator, sensor):
+    if actuator['sector'] != sensor['sector']:
+        return 0.0
+    return effect_share(distance_m(actuator, sensor))
 
 
 def effect_share(distance):

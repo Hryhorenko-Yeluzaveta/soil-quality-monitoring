@@ -2,6 +2,8 @@ from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from django.utils import timezone
+from shapely.geometry import Polygon, box
+from shapely.ops import polylabel
 
 class User(AbstractUser):
     ROLE_ADMIN = 'ADMIN'
@@ -39,6 +41,12 @@ class User(AbstractUser):
 
     def can_see_analytics(self):
         return self.role == self.ROLE_OPERATOR or self.is_admin()
+
+MONTHS = [
+    (1, 'Січень'), (2, 'Лютий'), (3, 'Березень'), (4, 'Квітень'), (5, 'Травень'), (6, 'Червень'),
+    (7, 'Липень'), (8, 'Серпень'), (9, 'Вересень'), (10, 'Жовтень'), (11, 'Листопад'), (12, 'Грудень'),
+]
+
 
 class Crop(models.Model):
     class Category(models.TextChoices):
@@ -93,6 +101,9 @@ class Crop(models.Model):
         validators = [MinValueValidator(0.0, message="Не може бути менше 0.")]
     )
 
+    sowing_month = models.PositiveSmallIntegerField(choices=MONTHS, default=5, verbose_name="Місяць посіву")
+    harvest_month = models.PositiveSmallIntegerField(choices=MONTHS, default=9, verbose_name="Місяць збору")
+
     def get_norm(self, sensor_type):
         norms = {
             'TEMP': (self.min_temperature, self.max_temperature),
@@ -135,6 +146,27 @@ class Sector(models.Model):
             sum(p[0] for p in coords) / len(coords),
             sum(p[1] for p in coords) / len(coords),
         )
+
+    def label_point(self, devices=()):
+        coords = self.polygon_coords or []
+        if len(coords) < 3:
+            return self.centroid
+        polygon = Polygon([(x * 4, y * 9) for x, y in coords])
+        if not polygon.is_valid:
+            return self.centroid
+
+        free = polygon
+        for x, y in devices:
+            free = free.difference(box(x * 4 - 7, y * 9 - 28, x * 4 + 7, y * 9 + 28))
+        pieces = [piece for piece in getattr(free, 'geoms', [free]) if piece.geom_type == 'Polygon' and not piece.is_empty]
+        if not pieces:
+            pieces = [polygon]
+
+        best = max((polylabel(piece, tolerance=0.5) for piece in pieces), key=free.boundary.distance)
+        center = polygon.centroid
+        if free.contains(center) and free.boundary.distance(center) >= 0.7 * free.boundary.distance(best):
+            best = center
+        return best.x / 4, best.y / 9
 
     def __str__(self):
         return self.name

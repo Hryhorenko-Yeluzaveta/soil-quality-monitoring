@@ -141,17 +141,22 @@ def summary_cards(filters):
 
     return [
         card("Вода на полив", 'ri-drop-line',
-             used(now_commands, irrigation), used(old_commands, irrigation), 'л'),
+             cubic_meters(used(now_commands, irrigation)), cubic_meters(used(old_commands, irrigation)), 'м³'),
         card("Розчин добрив", 'ri-flask-line',
              used(now_commands, fertilizing), used(old_commands, fertilizing), 'л'),
         card("Води на +1 % вологості", 'ri-contrast-drop-2-line',
-             per_unit_of_rise(now_commands, irrigation), per_unit_of_rise(old_commands, irrigation),
-             'л', better='down', digits=1, note=fertilizer_note(now_commands)),
+             cubic_meters(per_unit_of_rise(now_commands, irrigation)),
+             cubic_meters(per_unit_of_rise(old_commands, irrigation)),
+             'м³', better='down', digits=1, note=fertilizer_note(now_commands)),
         card("Поза нормою", 'ri-error-warning-line',
              hours_out_of_norm(filters.measurements(), filters.metric),
              hours_out_of_norm(before.measurements(), filters.metric),
              'год', better='down', note=out_of_norm_note(filters, metric_name)),
     ]
+
+
+def cubic_meters(liters):
+    return None if liters is None else round(liters / 1000, 1)
 
 
 def fertilizer_note(commands):
@@ -165,6 +170,10 @@ def out_of_norm_note(filters, metric_name):
     sector = worst_sector(filters.measurements(), filters.metric)
     note = f"{metric_name}, у середньому на сенсор"
     return f"{note}; найчастіше — {sector}" if sector and not filters.sector else note
+
+
+MAIN_SECTORS = 5
+OTHERS = 'Інші'
 
 
 def resource_chart(filters):
@@ -186,12 +195,28 @@ def resource_chart(filters):
         values = series[row['actuator__type']].setdefault(row['actuator__sector__name'], [0] * len(days))
         values[position[row['bucket'].date()]] += round(row['total'] or 0)
 
+    totals = {}
+    for by_sector in series.values():
+        for sector, values in by_sector.items():
+            totals[sector] = totals.get(sector, 0) + sum(values)
+    main = sorted(totals, key=totals.get, reverse=True)[:MAIN_SECTORS]
+    water = group_others(series[Actuator.Type.IRRIGATION], main)
+
     return {
         'labels': [day.strftime('%d.%m') for day in days],
         'step': 'тиждень' if by_week else 'день',
-        'water': series[Actuator.Type.IRRIGATION],
-        'fertilizer': series[Actuator.Type.FERTILIZING],
+        'sectors': main,
+        'water': {sector: [cubic_meters(liters) for liters in values] for sector, values in water.items()},
+        'fertilizer': group_others(series[Actuator.Type.FERTILIZING], main),
     }
+
+
+def group_others(by_sector, main):
+    result = {sector: by_sector[sector] for sector in main if sector in by_sector}
+    others = [values for sector, values in by_sector.items() if sector not in main]
+    if others:
+        result[OTHERS] = [sum(column) for column in zip(*others)]
+    return result
 
 
 def metric_chart(filters):

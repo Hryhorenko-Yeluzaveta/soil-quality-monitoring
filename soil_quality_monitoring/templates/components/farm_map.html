@@ -33,6 +33,9 @@
             <img class="farm-map-bg" src="{{ farm_map_bg_url }}"
                  alt="Супутниковий знімок поля ферми"
                  loading="lazy" decoding="async">
+            {% if farm_map_rotated %}
+                <span class="farm-map-credit">Знімок © Google, CNES / Airbus, Maxar Technologies</span>
+            {% endif %}
         {% endif %}
         <div class="canvas-grid"></div>
 

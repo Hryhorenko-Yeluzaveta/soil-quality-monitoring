@@ -24,7 +24,7 @@ def get_annotated_sectors():
     )
 
     qs = Sector.objects.filter(archived=False).select_related('crop').prefetch_related(
-        Prefetch('sensors', queryset=active_sensors_with_latest_data)
+        Prefetch('sensors', queryset=active_sensors_with_latest_data), 'actuators'
     )
 
     sectors = list(qs)
@@ -36,7 +36,8 @@ def get_annotated_sectors():
     for sector in sectors:
         sector.is_critical = False
         crop = sector.crop
-        sector.label_x, sector.label_y = sector.centroid
+        devices = [(d.offset_x, d.offset_y) for d in [*sector.sensors.all(), *sector.actuators.all()] if not d.archived]
+        sector.label_x, sector.label_y = sector.label_point(devices)
 
         for sensor in sector.sensors.all():
             sensor.is_critical = False

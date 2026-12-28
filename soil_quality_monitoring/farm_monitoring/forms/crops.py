@@ -47,6 +47,8 @@ class CropCreateForm(forms.ModelForm):
             'category': forms.Select(attrs={'class': 'form-control'}),
             'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Наприклад: Полуниця'}),
             'image': forms.FileInput(attrs={'class': 'file-input-hidden', 'id': 'id_image'}),
+            'sowing_month': forms.Select(attrs={'class': 'form-control'}),
+            'harvest_month': forms.Select(attrs={'class': 'form-control'}),
         }
 
         numeric_fields = [

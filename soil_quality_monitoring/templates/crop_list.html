@@ -75,6 +75,14 @@
                                     <span class="value">{{ crop.min_nitrogen }} мг/кг - {{ crop.max_nitrogen }} мг/кг</span>
                                 </div>
                             </div>
+
+                            <div class="stat-item">
+                                <div class="stat-icon"><i class="ri-calendar-line"></i></div>
+                                <div class="stat-info">
+                                    <span class="label">Сезон</span>
+                                    <span class="value">{{ crop.get_sowing_month_display }} – {{ crop.get_harvest_month_display }}</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
