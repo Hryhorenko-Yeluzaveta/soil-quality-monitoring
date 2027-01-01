@@ -1,4 +1,5 @@
 from django import forms
+from django.utils import timezone
 
 from farm_monitoring.forms.devices import DeviceForm
 from farm_monitoring.models import Sensor
@@ -12,11 +13,15 @@ class SensorCreateForm(DeviceForm):
             self.add_error('is_active',
                            "Сенсор не може бути активним без прив'язки до сектора. Вимкніть його або оберіть сектор.")
 
+        calibrated_at = cleaned_data.get('calibrated_at')
+        if calibrated_at and calibrated_at > timezone.localdate():
+            self.add_error('calibrated_at', "Дата калібрування не може бути в майбутньому.")
+
         return cleaned_data
 
     class Meta:
         model = Sensor
-        fields = ['type', 'sector', 'serial_number', 'offset_x', 'offset_y', 'is_active']
+        fields = ['type', 'sector', 'serial_number', 'offset_x', 'offset_y', 'is_active', 'calibrated_at']
 
         widgets = {
             'type': forms.Select(attrs={'class': 'form-control'}),
@@ -28,6 +33,7 @@ class SensorCreateForm(DeviceForm):
             'offset_x': forms.HiddenInput(attrs={'id': 'id_offset_x'}),
             'offset_y': forms.HiddenInput(attrs={'id': 'id_offset_y'}),
             'is_active': forms.CheckboxInput(),
+            'calibrated_at': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
         }
 
         error_messages = {

@@ -7,7 +7,16 @@ from farm_monitoring.forms.devices import DeviceForm
 class ActuatorForm(DeviceForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['sector'].required = True
+        for name in ('sector', 'offset_x', 'offset_y'):
+            self.fields[name].required = False
+
+        taken = Actuator.objects.filter(type=Actuator.Type.FERTILIZING, archived=False, valve__isnull=False)
+        if self.instance.pk:
+            taken = taken.exclude(pk=self.instance.pk)
+        valves = Actuator.objects.filter(type=Actuator.Type.IRRIGATION, archived=False, sector__isnull=False)
+        self.fields['valve'].queryset = valves.exclude(pk__in=taken.values('valve')).select_related('sector')
+        self.fields['valve'].label_from_instance = lambda valve: f"{valve.serial_number} ({valve.sector})"
+        self.fields['valve'].empty_label = "Оберіть клапан"
 
     def clean(self):
         cleaned_data = super().clean()
@@ -15,12 +24,35 @@ class ActuatorForm(DeviceForm):
         if self.instance.pk and self.instance.active_command:
             raise forms.ValidationError("Актуатор зараз працює. Зупиніть його перед редагуванням.")
 
-        sector = cleaned_data.get('sector')
         actuator_type = cleaned_data.get('type')
+        if actuator_type == Actuator.Type.FERTILIZING:
+            self.check_doser(cleaned_data)
+        elif actuator_type == Actuator.Type.IRRIGATION:
+            self.check_valve(cleaned_data)
+
+        sector = cleaned_data.get('sector')
         if cleaned_data.get('mode') == Actuator.Mode.AUTOMATIC and sector and actuator_type:
             self.check_automatic_mode(sector, actuator_type)
 
         return cleaned_data
+
+    def check_doser(self, cleaned_data):
+        valve = cleaned_data.get('valve')
+        cleaned_data['mode'] = Actuator.Mode.MANUAL
+        if self.instance.pk and self.instance.type == Actuator.Type.IRRIGATION and self.instance.doser:
+            self.add_error('type', "На цьому клапані стоїть дозатор добрив, тип змінити не можна.")
+        if valve is None:
+            self.add_error('valve', "Оберіть клапан поливу, на якому стоїть дозатор.")
+            return
+        cleaned_data['sector'] = valve.sector
+        cleaned_data['offset_x'], cleaned_data['offset_y'] = valve.offset_x, valve.offset_y
+
+    def check_valve(self, cleaned_data):
+        cleaned_data['valve'] = None
+        if not cleaned_data.get('sector') and 'sector' not in self.errors:
+            self.add_error('sector', "Будь ласка, оберіть сектор.")
+        if cleaned_data.get('offset_x') is None or cleaned_data.get('offset_y') is None:
+            self.add_error('offset_x', "Натисніть на мапі, щоб встановити актуатор.")
 
     def check_automatic_mode(self, sector, actuator_type):
         if not sector.crop:
@@ -35,11 +67,12 @@ class ActuatorForm(DeviceForm):
 
     class Meta:
         model = Actuator
-        fields = ['type', 'sector', 'serial_number', 'mode', 'max_duration', 'flow_rate', 'offset_x', 'offset_y']
+        fields = ['type', 'sector', 'valve', 'serial_number', 'mode', 'max_duration', 'flow_rate', 'offset_x', 'offset_y']
 
         widgets = {
             'type': forms.Select(attrs={'class': 'form-control'}),
             'sector': forms.Select(attrs={'class': 'form-control'}),
+            'valve': forms.Select(attrs={'class': 'form-control'}),
             'serial_number': forms.TextInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Наприклад: AC-IRR-1'

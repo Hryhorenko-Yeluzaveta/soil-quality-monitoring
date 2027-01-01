@@ -44,7 +44,19 @@
                     </div>
                 </div>
                 <div class="form-row two-cols">
-                    <div class="form-group">
+                    <div class="form-group" id="valveGroup">
+                        <label for="{{ form.valve.id_for_label }}">Встановлено на клапані</label>
+                        <div class="select-wrapper">
+                            {{ form.valve }}
+                            <i class="ri-arrow-down-s-line select-arrow"></i>
+                        </div>
+                        <span class="input-hint">Дозатор подає розчин у воду цього клапана, тому стоїть у тій самій точці й працює лише разом із поливом.</span>
+                        {% for error in form.valve.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="form-group" id="sectorGroup">
                         <label for="{{ form.sector.id_for_label }}">Сектор (Локація)</label>
                         <div class="select-wrapper">
                             {{ form.sector }}
@@ -64,13 +76,13 @@
                     </div>
                 </div>
                 <div class="form-row two-cols">
-                    <div class="form-group">
+                    <div class="form-group" id="modeGroup">
                         <label for="{{ form.mode.id_for_label }}">Режим роботи</label>
                         <div class="select-wrapper">
                             {{ form.mode }}
                             <i class="ri-arrow-down-s-line select-arrow"></i>
                         </div>
-                        <span class="input-hint">Для автоматичного режиму в секторі потрібні культура та активний сенсор: вологості для поливу або азоту для внесення добрив.</span>
+                        <span class="input-hint">Для автоматичного режиму в секторі потрібні культура та активний сенсор вологості. Добрива вносяться лише вручну.</span>
                         {% for error in form.mode.errors %}
                             <div class="error-message">{{ error }}</div>
                         {% endfor %}
@@ -87,7 +99,7 @@
                 </div>
             </div>
 
-            <div class="sensor-placement-block">
+            <div class="sensor-placement-block" id="placementBlock">
                 <h3 class="placement-title">Розташування на мапі</h3>
 
                 {{ form.offset_x }}{{ form.offset_y }}
@@ -107,4 +119,19 @@
             </div>
         </form>
     </div>
+
+    <script>
+        const actuatorType = document.getElementById('{{ form.type.id_for_label }}');
+
+        function showFieldsForType() {
+            const doser = actuatorType.value === 'FERTILIZING';
+            document.getElementById('valveGroup').style.display = doser ? '' : 'none';
+            document.getElementById('sectorGroup').style.display = doser ? 'none' : '';
+            document.getElementById('modeGroup').style.display = doser ? 'none' : '';
+            document.getElementById('placementBlock').style.display = doser ? 'none' : '';
+        }
+
+        actuatorType.addEventListener('change', showFieldsForType);
+        showFieldsForType();
+    </script>
 {% endblock %}

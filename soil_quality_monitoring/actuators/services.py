@@ -1,31 +1,27 @@
-# Обмін командами з актуаторами через MQTT.
-
-# Сайт надсилає команду в  farm/actuators/<serial>/command:
-#     {"command_id": 12, "action": "ON", "duration": 600}   (тривалість у секундах)
-#     {"command_id": 12, "action": "OFF"}
-
-# Актуатор відповідає в  farm/actuators/<serial>/status:
-#     {"command_id": 12, "state": "started"}    почав роботу
-#     {"command_id": 12, "state": "finished"}   вимкнувся сам, бо минув час
-#     {"command_id": 12, "state": "stopped"}    вимкнувся за командою OFF
-#     {"command_id": 12, "state": "heartbeat"}  "я на зв'язку", надсилається періодично;
-#                                               command_id — команда, яку виконує зараз, або null
-
 import json
 import re
+from datetime import timedelta
 
 import paho.mqtt
 import paho.mqtt.publish as mqtt_publish
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Avg
 from django.utils import timezone
 
 from actuators.models import Actuator, ActuatorCommand
+from farm_monitoring.models import Measurement, Sensor
 
 STATUS_TOPIC = re.compile(r'^.+/(?P<serial>[^/]+)/status$')
 
+FROST_LIMIT = 5
+FRESH_TEMPERATURE = timedelta(hours=1)
+
 STATUS_AFTER_STOP = {
     ActuatorCommand.StopReason.OPERATOR: ActuatorCommand.Status.CANCELLED,
+    ActuatorCommand.StopReason.FROST: ActuatorCommand.Status.CANCELLED,
+    ActuatorCommand.StopReason.SENSOR_FAULTY: ActuatorCommand.Status.CANCELLED,
+    ActuatorCommand.StopReason.VALVE_STOPPED: ActuatorCommand.Status.SUCCESS,
     ActuatorCommand.StopReason.NORM_REACHED: ActuatorCommand.Status.SUCCESS,
 }
 
@@ -51,9 +47,25 @@ def send_to_actuator(actuator, payload):
         raise ActuatorError(f"MQTT-брокер відхилив підключення: {e}") from e
 
 
-def start_actuator(actuator, duration, user=None, sensor=None, start_value=None):
+def soil_temperature(sector):
+    if sector is None:
+        return None
+    return Measurement.objects.filter(
+        sensor__sector=sector,
+        sensor__type=Sensor.Type.TEMPERATURE,
+        timestamp__gte=timezone.now() - FRESH_TEMPERATURE,
+    ).exclude(sensor__status=Sensor.Status.FAULTY).aggregate(value=Avg('value'))['value']
+
+
+def start_actuator(actuator, duration, user=None, sensor=None, start_value=None, with_fertilizer=False):
+    if actuator.status == Actuator.Status.STORAGE:
+        raise ActuatorError(f"Актуатор {actuator} на зимовому зберіганні.")
     if actuator.status != Actuator.Status.ONLINE:
         raise ActuatorError(f"Актуатор {actuator} не на зв'язку.")
+    temperature = soil_temperature(actuator.sector)
+    if temperature is not None and temperature < FROST_LIMIT:
+        raise ActuatorError(f"Температура ґрунту {temperature:.1f} °C — нижче {FROST_LIMIT} °C. "
+                            f"Запуск заблоковано, щоб вода не замерзла в лініях.")
     if not 1 <= duration <= actuator.max_duration:
         raise ActuatorError(f"Тривалість має бути від 1 до {actuator.max_duration} хв.")
 
@@ -65,6 +77,7 @@ def start_actuator(actuator, duration, user=None, sensor=None, start_value=None)
                 sensor=sensor,
                 start_value=start_value,
                 duration=duration,
+                with_fertilizer=with_fertilizer,
             )
     except IntegrityError:
         raise ActuatorError(f"Актуатор {actuator} уже виконує команду.")
@@ -76,6 +89,41 @@ def start_actuator(actuator, duration, user=None, sensor=None, start_value=None)
         raise
 
     return command
+
+
+def latest_value(sensor):
+    if sensor is None:
+        return None
+    measurement = sensor.measurements.order_by('-timestamp').first()
+    return measurement.value if measurement else None
+
+
+def humidity_too_high(doser):
+    valve = doser.valve
+    sensor = valve.zone_sensor() if valve else None
+    value = latest_value(sensor)
+    if value is None or valve.sector.crop is None:
+        return None
+    high = valve.sector.crop.get_norm(sensor.type)[1]
+    return f"Вологість у зоні {value:.1f} % — вище норми {high:g} %." if value > high else None
+
+
+def start_fertilizing(doser, duration, user=None):
+    valve = doser.valve
+    if valve is None:
+        raise ActuatorError(f"Дозатор {doser} не встановлено на клапан поливу.")
+
+    started_valve = valve.active_command is None
+    if started_valve:
+        start_actuator(valve, duration, user=user, with_fertilizer=True)
+
+    sensor = doser.zone_sensor()
+    try:
+        return start_actuator(doser, duration, user=user, sensor=sensor, start_value=latest_value(sensor))
+    except ActuatorError:
+        if started_valve:
+            stop_actuator(valve)
+        raise
 
 
 def stop_actuator(actuator, reason=ActuatorCommand.StopReason.OPERATOR):
@@ -92,7 +140,27 @@ def stop_actuator(actuator, reason=ActuatorCommand.StopReason.OPERATOR):
         command.save(update_fields=['stop_reason'])
         raise
 
+    if actuator.type == Actuator.Type.IRRIGATION:
+        stop_dosers(actuator)
+    elif actuator.valve is not None:
+        valve_command = actuator.valve.active_command
+        if valve_command and valve_command.with_fertilizer and not valve_command.stop_reason:
+            stop_actuator(actuator.valve, reason)
     return command
+
+
+def stop_dosers(valve):
+    events = []
+    for doser in valve.dosers.filter(archived=False):
+        command = doser.active_command
+        if command is None or command.stop_reason:
+            continue
+        try:
+            stop_actuator(doser, ActuatorCommand.StopReason.VALVE_STOPPED)
+            events.append(f"{doser}: полив зупинено, дозатор вимкнено")
+        except ActuatorError as e:
+            events.append(f"{doser}: {e}")
+    return events
 
 
 def check_heartbeat(actuator, data):
@@ -107,7 +175,10 @@ def check_heartbeat(actuator, data):
         running.stop_reason = ActuatorCommand.StopReason.INTERRUPTED
         running.finished_at = timezone.now()
         running.save()
-        return f"{serial}: пристрій не виконує команду {running.pk}, її закрито"
+        event = f"{serial}: пристрій не виконує команду {running.pk}, її закрито"
+        if actuator.type == Actuator.Type.IRRIGATION:
+            event = '; '.join([event, *stop_dosers(actuator)])
+        return event
 
     active = actuator.active_command
     if device_command_id is not None and (active is None or active.pk != device_command_id):
@@ -168,4 +239,7 @@ def handle_status(topic, raw_payload):
         raise ActuatorError(f"{serial}: невідомий стан {state!r}")
 
     command.save()
-    return f"{serial}: команда {command.pk} — {command.get_status_display()}"
+    event = f"{serial}: команда {command.pk} — {command.get_status_display()}"
+    if command.finished_at and actuator.type == Actuator.Type.IRRIGATION:
+        event = '; '.join([event, *stop_dosers(actuator)])
+    return event

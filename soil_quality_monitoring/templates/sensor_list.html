@@ -7,10 +7,31 @@
     <div class="page-header">
         <h1>Сенсори</h1>
         {% if user.is_admin %}
-        <a href="create" class="btn-primary">
-            <i class="ri-add-line"></i>
-            <span>Додати сенсор</span>
-        </a>
+        <div class="header-actions">
+            <form method="post" action="{% url 'sensor_storage_all' %}"
+                  onsubmit="return confirm('Змінити стан усіх сенсорів{% if selected_type %} цього типу{% endif %}?')">
+                {% csrf_token %}
+                <input type="hidden" name="type" value="{{ selected_type|default:'' }}">
+                <button type="submit" name="action" value="store" class="btn-secondary" title="Злити воду, зняти пристрої на зиму">
+                    <i class="ri-snowy-line"></i><span>Усі на зберігання</span>
+                </button>
+                <button type="submit" name="action" value="return" class="btn-secondary">
+                    <i class="ri-sun-line"></i><span>Повернути в роботу</span>
+                </button>
+            </form>
+            {% if selected_type == 'PH' or selected_type == 'NIT' %}
+            <form method="post" action="{% url 'sensor_calibration_all' %}"
+                  onsubmit="return confirm('Позначити всі сенсори цього типу відкаліброваними сьогодні?')">
+                {% csrf_token %}
+                <input type="hidden" name="type" value="{{ selected_type }}">
+                <button type="submit" class="btn-secondary"><i class="ri-equalizer-line"></i><span>Усі відкалібровано</span></button>
+            </form>
+            {% endif %}
+            <a href="create" class="btn-primary">
+                <i class="ri-add-line"></i>
+                <span>Додати сенсор</span>
+            </a>
+        </div>
         {% endif %}
     </div>
 
@@ -48,6 +69,8 @@
         </div>
     </div>
 
+    {% include 'components/messages.html' %}
+
     <div class="sensors-list">
         {% if sensors %}
             {% for sensor in page_obj %}
@@ -76,13 +99,30 @@
                         <span>{{ sensor.sector.crop.name|default:"Немає культури" }}</span>
                     </div>
 
-                    <div class="sensor-info-group coords-info" title="Координати">
-                        <i class="ri-crosshair-2-line"></i>
-                        <span>X: {{ sensor.offset_x|floatformat:1 }}% | Y: {{ sensor.offset_y|floatformat:1 }}%</span>
+                    <div class="sensor-info-group coords-info calibration-info {% if sensor.calibration_overdue %}info-warning{% endif %}" title="Калібрування">
+                        <i class="ri-equalizer-line"></i>
+                        {% if user.is_admin and sensor.calibration_overdue %}
+                        <form method="post" action="{% url 'sensor_calibration' sensor.pk %}">
+                            {% csrf_token %}
+                            <button type="submit" class="info-action" title="Натисніть, якщо сенсор відкалібровано сьогодні">
+                                {% if sensor.calibrated_at is None %}Не калібрувався{% else %}Прострочено з {{ sensor.calibration_due|date:"d.m" }}{% endif %}
+                            </button>
+                        </form>
+                        {% elif sensor.needs_calibration_check and sensor.calibration_overdue %}
+                        <span>{% if sensor.calibrated_at is None %}Не калібрувався{% else %}Прострочено з {{ sensor.calibration_due|date:"d.m" }}{% endif %}</span>
+                        {% elif sensor.calibration_due %}
+                        <span>Калібр. до {{ sensor.calibration_due|date:"d.m" }}</span>
+                        {% else %}
+                        <span>—</span>
+                        {% endif %}
                     </div>
 
                     <div class="sensor-info-group status-info">
-                        {% if sensor.is_active %}
+                        {% if sensor.status == 'STORAGE' %}
+                            <span class="badge badge-storage">Зимове зберігання</span>
+                        {% elif sensor.status == 'FAULTY' %}
+                            <span class="badge badge-inactive" title="{{ sensor.fault_reason }}">Несправний</span>
+                        {% elif sensor.is_active %}
                             <span class="badge badge-active">Активний</span>
                         {% else %}
                             <span class="badge badge-inactive">Вимкнено</span>
@@ -91,6 +131,29 @@
 
                     {% if user.is_admin %}
                     <div class="sensor-actions">
+                    {% if sensor.status == 'FAULTY' %}
+                    <form method="post" action="{% url 'sensor_repair' sensor.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-icon edit" title="Перевірено, повернути в роботу">
+                            <i class="ri-tools-line"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                    {% if sensor.status == 'STORAGE' %}
+                    <form method="post" action="{% url 'sensor_storage' sensor.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" name="action" value="return" class="btn-icon edit" title="Повернути в роботу">
+                            <i class="ri-sun-line"></i>
+                        </button>
+                    </form>
+                    {% elif sensor.status != 'FAULTY' %}
+                    <form method="post" action="{% url 'sensor_storage' sensor.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" name="action" value="store" class="btn-icon edit" title="На зимове зберігання">
+                            <i class="ri-snowy-line"></i>
+                        </button>
+                    </form>
+                    {% endif %}
                         <a class="btn-icon edit" href="update/{{ sensor.pk }}" title="Редагувати">
                             <i class="ri-pencil-line"></i>
                         </a>

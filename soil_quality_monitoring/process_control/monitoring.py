@@ -1,25 +1,21 @@
-# Контроль пристроїв. Запускається командою check_devices кожні 30 секунд.
-#   - команда, яку актуатор не підтвердив за 1 хвилину, — помилка "не підтвердив команду";
-#   - команда, що працює довше за свою тривалість + 2 хвилини, — помилка "втрачено зв'язок"
-#     (актуатор мав сам вимкнутися й повідомити про це);
-#   - пристрій, від якого 15 хвилин не було повідомлень, — "немає зв'язку",
-#     а незавершена команда такого актуатора закривається з помилкою.
-
 from datetime import timedelta
 
 from django.utils import timezone
 
 from actuators.models import Actuator, ActuatorCommand
+from actuators.services import ActuatorError, stop_actuator, stop_dosers
 from farm_monitoring.models import Sensor
 
 ACK_TIMEOUT = timedelta(minutes=1)
 FINISH_GRACE = timedelta(minutes=2)
-SILENCE_LIMIT = timedelta(minutes=15)
+SENSOR_SILENCE_LIMIT = timedelta(minutes=45)
+ACTUATOR_SILENCE_LIMIT = timedelta(minutes=15)
 
 
 def check_devices():
     now = timezone.now()
-    return check_unconfirmed_commands(now) + check_overdue_commands(now) + check_silent_devices(now)
+    return (check_unconfirmed_commands(now) + check_overdue_commands(now) + check_silent_devices(now)
+            + check_faulty_sensors())
 
 
 def fail_command(command, reason, now):
@@ -27,7 +23,10 @@ def fail_command(command, reason, now):
     command.stop_reason = reason
     command.finished_at = now
     command.save()
-    return f"{command.actuator}: команда {command.pk} — {command.get_stop_reason_display()}"
+    event = f"{command.actuator}: команда {command.pk} — {command.get_stop_reason_display()}"
+    if command.actuator.type == Actuator.Type.IRRIGATION:
+        event = '; '.join([event, *stop_dosers(command.actuator)])
+    return event
 
 
 def check_unconfirmed_commands(now):
@@ -50,11 +49,11 @@ def check_overdue_commands(now):
 
 def check_silent_devices(now):
     events = []
-    for model in (Sensor, Actuator):
+    for model, limit in ((Sensor, SENSOR_SILENCE_LIMIT), (Actuator, ACTUATOR_SILENCE_LIMIT)):
         silent = model.objects.filter(
             archived=False,
             status=model.Status.ONLINE,
-            last_seen_at__lt=now - SILENCE_LIMIT,
+            last_seen_at__lt=now - limit,
         )
         for device in silent:
             device.status = model.Status.OFFLINE
@@ -64,4 +63,21 @@ def check_silent_devices(now):
 
             if model is Actuator and device.active_command:
                 events.append(fail_command(device.active_command, ActuatorCommand.StopReason.CONNECTION_LOST, now))
+    return events
+
+
+def check_faulty_sensors():
+    events = []
+    commands = ActuatorCommand.objects.filter(
+        status__in=[ActuatorCommand.Status.PENDING, ActuatorCommand.Status.RUNNING],
+        stop_reason='',
+        actuator__mode=Actuator.Mode.AUTOMATIC,
+        sensor__status=Sensor.Status.FAULTY,
+    ).select_related('actuator', 'sensor')
+    for command in commands:
+        try:
+            stop_actuator(command.actuator, ActuatorCommand.StopReason.SENSOR_FAULTY)
+            events.append(f"{command.actuator}: зупинено, сенсор {command.sensor} несправний")
+        except ActuatorError as e:
+            events.append(f"{command.actuator}: {e}")
     return events

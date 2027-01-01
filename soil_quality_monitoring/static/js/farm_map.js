@@ -66,6 +66,12 @@ document.addEventListener("DOMContentLoaded", function () {
                 typeEl.textContent = sensor.type;
                 const serialEl = document.createElement('span');
                 serialEl.textContent = sensor.serial;
+                if (sensor.calibration_overdue) {
+                    const calibration = document.createElement('span');
+                    calibration.className = 'info-warning';
+                    calibration.textContent = ' · час калібрувати';
+                    serialEl.appendChild(calibration);
+                }
                 textWrap.append(typeEl, serialEl);
                 info.append(icon, textWrap);
 
@@ -192,7 +198,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         } else if (!sensor.is_active || !sensor.is_online) {
                             pin.classList.add('inactive');
                             pin.classList.remove('critical');
-                            pin.setAttribute('data-status', sensor.is_active ? "Немає зв'язку" : 'Вимкнений');
+                            pin.setAttribute('data-status', sensor.is_active ? sensor.status_display : 'Вимкнений');
                         } else {
                             pin.classList.remove('critical', 'inactive');
                             pin.setAttribute('data-status', 'В нормі');

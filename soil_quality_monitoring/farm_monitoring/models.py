@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
@@ -179,6 +181,7 @@ class Device(models.Model):
         ONLINE = 'ONLINE', "На зв'язку"
         OFFLINE = 'OFFLINE', "Немає зв'язку"
         FAULTY = 'FAULTY', 'Несправний'
+        STORAGE = 'STORAGE', 'Зимове зберігання'
 
     serial_number = models.CharField(
         max_length=20,
@@ -215,7 +218,7 @@ class Device(models.Model):
 
     def mark_seen(self):
         self.last_seen_at = timezone.now()
-        if self.status != self.Status.FAULTY:
+        if self.status not in (self.Status.FAULTY, self.Status.STORAGE):
             self.status = self.Status.ONLINE
         self.save(update_fields=['last_seen_at', 'status'])
 
@@ -247,6 +250,34 @@ class Sensor(Device):
         verbose_name="Тип сенсора"
     )
     is_active = models.BooleanField(default=True, verbose_name="Активований")
+
+    calibrated_at = models.DateField(null=True, blank=True, verbose_name="Дата калібрування")
+    fault_reason = models.CharField(max_length=100, blank=True, verbose_name="Причина несправності")
+
+    CALIBRATION_DAYS = {'PH': 90, 'NIT': 180}
+    PHYSICAL_LIMITS = {'TEMP': (-40, 80), 'HUM': (0, 100), 'PH': (0, 14), 'NIT': (0, 2000)}
+    STUCK_HOURS = {'TEMP': 12, 'HUM': 12, 'PH': 24, 'NIT': 24}
+
+    def mark_faulty(self, reason):
+        self.status = self.Status.FAULTY
+        self.fault_reason = reason
+        self.save(update_fields=['status', 'fault_reason'])
+
+    @property
+    def needs_calibration_check(self):
+        return self.type in self.CALIBRATION_DAYS and self.status != self.Status.STORAGE
+
+    @property
+    def calibration_due(self):
+        if not self.needs_calibration_check or self.calibrated_at is None:
+            return None
+        return self.calibrated_at + timedelta(days=self.CALIBRATION_DAYS[self.type])
+
+    @property
+    def calibration_overdue(self):
+        if not self.needs_calibration_check:
+            return False
+        return self.calibrated_at is None or self.calibration_due <= timezone.localdate()
 
     class Meta(Device.Meta):
         verbose_name = "Сенсор"

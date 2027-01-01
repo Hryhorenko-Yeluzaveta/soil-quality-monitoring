@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from farm_monitoring.models import Measurement, Sensor
+from farm_monitoring.services.faults import is_impossible, is_stuck
 
 logger = logging.getLogger(__name__)
 
@@ -78,18 +79,28 @@ def ingest_measurement(topic: str, payload: bytes | str) -> IngestResult:
             serial_number=serial,
             archived=False,
             is_active=True,
+            status__in=[Sensor.Status.ONLINE, Sensor.Status.OFFLINE, Sensor.Status.FAULTY],
         )
     except Sensor.DoesNotExist as e:
         raise IngestError(
             f"Unknown or inactive sensor: serial={serial!r}"
         ) from e
 
+    sensor.mark_seen()
+
+    if sensor.status == Sensor.Status.FAULTY:
+        raise IngestError(f"Sensor {serial} is marked faulty, measurement ignored")
+    if is_impossible(sensor, value):
+        sensor.mark_faulty(f"Неможливе значення: {value:g}")
+        raise IngestError(f"Impossible value {value} from {serial}, sensor marked faulty")
+
     measurement = Measurement.objects.create(
         sensor=sensor,
         value=value,
         **({'timestamp': ts} if ts else {}),
     )
-    sensor.mark_seen()
+    if is_stuck(sensor):
+        sensor.mark_faulty(f"Показ не змінюється {Sensor.STUCK_HOURS[sensor.type]} год")
 
     return IngestResult(
         sensor_serial=serial,

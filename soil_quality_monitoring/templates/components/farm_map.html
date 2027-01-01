@@ -91,7 +91,7 @@
                          data-type="{{ sensor.get_type_display }}"
                          data-serial="{{ sensor.serial_number }}"
                          data-value="{{ sensor.latest_value|default:'—' }} {{ sensor.unit }}"
-                         data-status="{% if sensor.is_critical %}Критичний{% elif not sensor.is_online %}Немає зв'язку{% else %}В нормі{% endif %}">
+                         data-status="{% if sensor.is_critical %}Критичний{% elif not sensor.is_online %}{{ sensor.get_status_display }}{% else %}В нормі{% endif %}">
                         <i class="ri-sensor-line"></i>
                     </div>
                 {% endfor %}

@@ -30,7 +30,10 @@ MQTT_DEVICE_USERNAME = os.getenv('MQTT_DEVICE_USERNAME', 'smartfarm-device')
 MQTT_DEVICE_PASSWORD = os.getenv('MQTT_DEVICE_PASSWORD', '')
 MQTT_CLIENT_ID = f"{os.getenv('MQTT_CLIENT_ID_PREFIX', 'smartfarm')}-simulator-{uuid.uuid4().hex[:8]}"
 
-PUBLISH_INTERVAL_SECONDS = 15
+TICK_SECONDS = 60
+SENSOR_INTERVAL_SECONDS = 15 * 60
+ACTIVE_SENSOR_INTERVAL_SECONDS = 60
+HEARTBEAT_INTERVAL_SECONDS = 5 * 60
 
 TIMEZONE = ZoneInfo('Europe/Kyiv')
 SOIL_TEMP_AVERAGE = 11.0
@@ -50,6 +53,7 @@ RAIN_PER_HOUR = 0.012
 RAIN_HOURS = (0.5, 3.0)
 RAIN_HUMIDITY_PER_HOUR = (1.0, 2.0)
 RISE_PER_MINUTE = {'HUM': 0.25, 'NIT': 1.5}
+SENSOR_NOISE = {'TEMP': 0.05, 'HUM': 0.1, 'PH': 0.01, 'NIT': 0.1}
 
 MAP_WIDTH_M = 544
 MAP_HEIGHT_M = 306
@@ -75,6 +79,8 @@ actuators = []
 soil = {}
 ph_baseline = {}
 running = {}
+last_publish = {}
+last_heartbeat = {'time': 0.0}
 weather = {'offset': 0.0, 'rain_hours': 0.0}
 
 def fetch(path, key):
@@ -141,6 +147,8 @@ def actuator_effect(sensor):
         if (AFFECTED_SENSOR[actuator['type']] != sensor['type']
                 or serial not in running or serial in BROKEN_ACTUATORS):
             continue
+        if actuator['type'] == 'FERTILIZING' and actuator.get('valve') not in running:
+            continue
         effect += actuator_share(actuator, sensor)
     return min(effect, 1.0)
 
@@ -190,10 +198,24 @@ def update_soil(moment, hours, work_minutes=0.0):
         soil[serial] = max(low, min(high, value))
 
 
+def sensor_interval(sensor):
+    watched = any(actuator['serial_number'] in running and actuator['sector'] == sensor['sector']
+                  for actuator in actuators)
+    interval = ACTIVE_SENSOR_INTERVAL_SECONDS if watched else SENSOR_INTERVAL_SECONDS
+    return max(TICK_SECONDS, interval / SIMULATION_SPEED)
+
+
 def publish_measurements(client):
+    now = time.time()
     for sensor in sensors:
+        serial = sensor['serial_number']
+        if now - last_publish.get(serial, 0) < sensor_interval(sensor):
+            continue
+        last_publish[serial] = now
         topic = f"{MQTT_TOPIC_PREFIX}/{sensor['serial_number']}/measurement"
-        payload = json.dumps({'value': round(soil[sensor['serial_number']], 2)})
+        value = soil[serial] + random.gauss(0, SENSOR_NOISE[sensor['type']])
+        low, high = LIMITS[sensor['type']]
+        payload = json.dumps({'value': round(max(low, min(high, value)), 2)})
         info = client.publish(topic, payload, qos=MQTT_QOS)
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
             print(f"[publish error] {topic}: rc={info.rc}", file=sys.stderr)
@@ -207,6 +229,9 @@ def send_status(client, serial, state, command_id=None):
 
 
 def send_heartbeats(client):
+    if time.time() - last_heartbeat['time'] < HEARTBEAT_INTERVAL_SECONDS:
+        return
+    last_heartbeat['time'] = time.time()
     for actuator in actuators:
         serial = actuator['serial_number']
         if serial not in SILENT_ACTUATORS:
@@ -290,13 +315,13 @@ def main():
                 load_devices()
                 finish_expired_commands(client)
                 update_soil(demo_moment(),
-                            hours=PUBLISH_INTERVAL_SECONDS / 3600 * SIMULATION_SPEED,
-                            work_minutes=PUBLISH_INTERVAL_SECONDS / 60 * min(SIMULATION_SPEED, ACTUATOR_MAX_SPEED))
+                            hours=TICK_SECONDS / 3600 * SIMULATION_SPEED,
+                            work_minutes=TICK_SECONDS / 60 * min(SIMULATION_SPEED, ACTUATOR_MAX_SPEED))
                 publish_measurements(client)
                 send_heartbeats(client)
             except requests.RequestException as e:
                 print(f"[fetch error] {e}", file=sys.stderr)
-            time.sleep(PUBLISH_INTERVAL_SECONDS)
+            time.sleep(TICK_SECONDS)
     except KeyboardInterrupt:
         print("\n[shutdown] stopping simulator…")
     finally:

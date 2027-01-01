@@ -16,6 +16,8 @@ class AutoRegulationTest(TestCase):
         sector = create_sector(crop=create_crop())
         self.sensor = create_sensor(serial='SN-HUM-1', sensor_type='HUM', sector=sector)
         self.actuator = create_actuator(sector=sector, status='ONLINE', mode='AUTOMATIC')
+        self.thermometer = create_sensor(serial='SN-TEMP-1', sensor_type='TEMP', sector=sector)
+        Measurement.objects.create(sensor=self.thermometer, value=15)
 
     def measure(self, value):
         regulate(Measurement.objects.create(sensor=self.sensor, value=value))
@@ -60,6 +62,22 @@ class AutoRegulationTest(TestCase):
         self.actuator.refresh_from_db()
         self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.INEFFECTIVE)
         self.assertEqual(self.actuator.status, Actuator.Status.FAULTY)
+
+    def test_no_auto_start_in_frost_or_without_temperature(self, publish):
+        Measurement.objects.filter(sensor=self.thermometer).update(value=2)
+        self.measure(10)
+        self.assertFalse(ActuatorCommand.objects.exists())
+
+        Measurement.objects.filter(sensor=self.thermometer).delete()
+        self.measure(10)
+        self.assertFalse(ActuatorCommand.objects.exists())
+
+    def test_frost_stops_running_actuator(self, publish):
+        command = self.start_running()
+        Measurement.objects.filter(sensor=self.thermometer).update(value=-5)
+        regulate(Measurement.objects.create(sensor=self.thermometer, value=-5))
+        command.refresh_from_db()
+        self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.FROST)
 
     def test_actuator_listens_only_to_its_zone(self, publish):
         far = create_sensor(serial='SN-HUM-2', sensor_type='HUM', sector=self.sensor.sector)

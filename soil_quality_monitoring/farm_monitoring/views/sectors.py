@@ -73,6 +73,10 @@ def api_realtime_measurements(request):
                 "is_critical": sensor.is_critical,
                 "is_active": sensor.is_active,
                 "is_online": sensor.is_online,
+                "status_display": sensor.get_status_display(),
+                "calibration_overdue": sensor.calibration_overdue,
+                "is_faulty": sensor.status == Sensor.Status.FAULTY,
+                "fault_reason": sensor.fault_reason,
             }
             for sensor in sector.sensors.all()
         ]

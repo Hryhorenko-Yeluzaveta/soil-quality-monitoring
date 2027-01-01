@@ -73,6 +73,17 @@
                         {% endfor %}
                     </div>
                 </div>
+
+                <div class="form-row two-cols" id="calibrationRow">
+                    <div class="form-group">
+                        <label for="{{ form.calibrated_at.id_for_label }}">Дата калібрування</label>
+                        {{ form.calibrated_at }}
+                        <span class="input-hint">Сенсори pH калібрують раз на 90 днів, азоту — раз на 180 днів.</span>
+                        {% for error in form.calibrated_at.errors %}
+                            <div class="error-message">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
             </div>
 
             <div class="sensor-placement-block">
@@ -149,5 +160,16 @@
                 });
             }
         });
+    </script>
+    <script>
+        const sensorType = document.getElementById('{{ form.type.id_for_label }}');
+
+        function showCalibration() {
+            const needs = sensorType.value === 'PH' || sensorType.value === 'NIT';
+            document.getElementById('calibrationRow').style.display = needs ? '' : 'none';
+        }
+
+        sensorType.addEventListener('change', showCalibration);
+        showCalibration();
     </script>
 {% endblock %}

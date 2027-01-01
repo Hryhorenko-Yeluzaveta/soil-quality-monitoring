@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from actuators.models import Actuator, ActuatorCommand
-from actuators.services import ActuatorError, start_actuator, stop_actuator
+from actuators.services import FROST_LIMIT, ActuatorError, soil_temperature, start_actuator, stop_actuator
 from farm_monitoring.models import Sensor
 
 PAUSE_BETWEEN_STARTS = timedelta(minutes=10)
@@ -11,12 +11,14 @@ MEASUREMENTS_TO_CHECK = 3
 
 ACTUATOR_FOR_SENSOR = {
     Sensor.Type.HUMIDITY: Actuator.Type.IRRIGATION,
-    Sensor.Type.NITROGEN: Actuator.Type.FERTILIZING,
 }
 
 
 def regulate(measurement):
     sensor = measurement.sensor
+    if sensor.type == Sensor.Type.TEMPERATURE:
+        return stop_on_frost(sensor.sector)
+
     actuator_type = ACTUATOR_FOR_SENSOR.get(sensor.type)
     if actuator_type is None or sensor.sector is None or sensor.sector.crop is None:
         return []
@@ -46,7 +48,7 @@ def regulate_actuator(actuator, sensor, value, low, high):
     command = actuator.active_command
 
     if command is None:
-        if value < low and actuator.status == Actuator.Status.ONLINE and not is_pause(actuator):
+        if value < low and actuator.status == Actuator.Status.ONLINE and not is_pause(actuator) and is_warm(actuator):
             start_actuator(actuator, actuator.max_duration, sensor=sensor, start_value=value)
             return f"{actuator}: автозапуск, {sensor} = {value} < {low}"
         return None
@@ -67,6 +69,29 @@ def regulate_actuator(actuator, sensor, value, low, high):
         return f"{actuator}: показник не зростає, актуатор позначено несправним"
 
     return None
+
+
+def is_warm(actuator):
+    temperature = soil_temperature(actuator.sector)
+    return temperature is not None and temperature >= FROST_LIMIT
+
+
+def stop_on_frost(sector):
+    temperature = soil_temperature(sector)
+    if temperature is None or temperature >= FROST_LIMIT:
+        return []
+
+    events = []
+    for actuator in Actuator.objects.filter(sector=sector, archived=False):
+        command = actuator.active_command
+        if command is None or command.stop_reason:
+            continue
+        try:
+            stop_actuator(actuator, ActuatorCommand.StopReason.FROST)
+            events.append(f"{actuator}: зупинено, температура ґрунту {temperature:.1f} °C")
+        except ActuatorError as e:
+            events.append(f"{actuator}: {e}")
+    return events
 
 
 def is_pause(actuator):

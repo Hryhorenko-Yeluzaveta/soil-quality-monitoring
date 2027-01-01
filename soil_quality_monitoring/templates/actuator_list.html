@@ -6,10 +6,23 @@
     <div class="page-header">
         <h1>Актуатори</h1>
         {% if user.is_admin %}
-        <a href="{% url 'actuator_create' %}" class="btn-primary">
-            <i class="ri-add-line"></i>
-            <span>Додати актуатор</span>
-        </a>
+        <div class="header-actions">
+            <form method="post" action="{% url 'actuator_storage_all' %}"
+                  onsubmit="return confirm('Змінити стан усіх актуаторів{% if selected_type %} цього типу{% endif %}?')">
+                {% csrf_token %}
+                <input type="hidden" name="type" value="{{ selected_type|default:'' }}">
+                <button type="submit" name="action" value="store" class="btn-secondary" title="Злити воду, зняти пристрої на зиму">
+                    <i class="ri-snowy-line"></i><span>Усі на зберігання</span>
+                </button>
+                <button type="submit" name="action" value="return" class="btn-secondary">
+                    <i class="ri-sun-line"></i><span>Повернути в роботу</span>
+                </button>
+            </form>
+            <a href="{% url 'actuator_create' %}" class="btn-primary">
+                <i class="ri-add-line"></i>
+                <span>Додати актуатор</span>
+            </a>
+        </div>
         {% endif %}
     </div>
 
@@ -45,6 +58,9 @@
                 <div class="sensor-info-group main-info">
                     <span class="sensor-serial">{{ actuator.serial_number }}</span>
                     <span class="sensor-type-label">{{ actuator.get_type_display }}</span>
+                    {% if actuator.valve %}
+                    <span class="sensor-type-label">на клапані {{ actuator.valve }}</span>
+                    {% endif %}
                 </div>
 
                 <div class="sensor-info-group sector-info" title="Сектор">
@@ -69,7 +85,9 @@
                 </div>
 
                 <div class="sensor-info-group status-info">
-                    {% if actuator.status != 'ONLINE' %}
+                    {% if actuator.status == 'STORAGE' %}
+                        <span class="badge badge-storage">Зимове зберігання</span>
+                    {% elif actuator.status != 'ONLINE' %}
                         <span class="badge badge-offline">{{ actuator.get_status_display }}</span>
                     {% elif actuator.is_running %}
                         <span class="badge badge-active">Працює</span>
@@ -85,6 +103,21 @@
                         {% csrf_token %}
                         <button type="submit" class="btn-icon edit" title="Повернути в роботу">
                             <i class="ri-tools-line"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                    {% if actuator.status == 'STORAGE' %}
+                    <form method="post" action="{% url 'actuator_storage' actuator.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" name="action" value="return" class="btn-icon edit" title="Повернути в роботу">
+                            <i class="ri-sun-line"></i>
+                        </button>
+                    </form>
+                    {% elif actuator.status != 'FAULTY' %}
+                    <form method="post" action="{% url 'actuator_storage' actuator.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" name="action" value="store" class="btn-icon edit" title="На зимове зберігання">
+                            <i class="ri-snowy-line"></i>
                         </button>
                     </form>
                     {% endif %}

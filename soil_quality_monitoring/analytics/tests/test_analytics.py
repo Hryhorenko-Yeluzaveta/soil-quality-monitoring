@@ -90,8 +90,10 @@ class StatsTest(TestCase):
         self.assertIsNone(per_unit_of_rise(commands, 'FERTILIZING'))
 
     def test_chart_data(self):
-        self.measure(30, 2)
-        self.measure(50, 1)
+        hour_start = self.now - timedelta(hours=1)
+        hour_start = hour_start.replace(minute=0, second=0, microsecond=0)
+        Measurement.objects.create(sensor=self.sensor, value=30, timestamp=hour_start + timedelta(minutes=10))
+        Measurement.objects.create(sensor=self.sensor, value=50, timestamp=hour_start + timedelta(minutes=20))
         ActuatorCommand.objects.create(
             actuator=self.actuator, duration=30, status=ActuatorCommand.Status.SUCCESS,
             executed_at=self.now - timedelta(minutes=50), finished_at=self.now - timedelta(minutes=40))

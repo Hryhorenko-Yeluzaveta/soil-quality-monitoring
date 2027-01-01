@@ -141,7 +141,8 @@ def summary_cards(filters):
 
     return [
         card("Вода на полив", 'ri-drop-line',
-             cubic_meters(used(now_commands, irrigation)), cubic_meters(used(old_commands, irrigation)), 'м³'),
+             cubic_meters(used(now_commands, irrigation)), cubic_meters(used(old_commands, irrigation)), 'м³',
+             note=fertigation_note(now_commands)),
         card("Розчин добрив", 'ri-flask-line',
              used(now_commands, fertilizing), used(old_commands, fertilizing), 'л'),
         card("Води на +1 % вологості", 'ri-contrast-drop-2-line',
@@ -157,6 +158,13 @@ def summary_cards(filters):
 
 def cubic_meters(liters):
     return None if liters is None else round(liters / 1000, 1)
+
+
+def fertigation_note(commands):
+    liters = used(commands.filter(with_fertilizer=True), Actuator.Type.IRRIGATION)
+    if not liters:
+        return ''
+    return f"з них разом із добривами: {cubic_meters(liters)} м³".replace('.', ',')
 
 
 def fertilizer_note(commands):

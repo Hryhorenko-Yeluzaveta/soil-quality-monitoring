@@ -44,17 +44,20 @@ class CheckDevicesTest(TestCase):
         self.assertEqual(on_time.stop_reason, ActuatorCommand.StopReason.CONNECTION_LOST)
 
     def test_silent_devices_go_offline(self):
-        sensor = create_sensor(last_seen_at=minutes_ago(16))
+        sensor = create_sensor(last_seen_at=minutes_ago(46))
+        quiet_sensor = create_sensor('SN-TEMP-2', status='ONLINE', last_seen_at=minutes_ago(20))
         faulty = create_actuator(serial='AC-2', status='FAULTY', last_seen_at=minutes_ago(30))
         Actuator.objects.filter(pk=self.actuator.pk).update(last_seen_at=minutes_ago(20))
         command = self.create_command(status='RUNNING', executed_at=timezone.now())
 
         check_devices()
         sensor.refresh_from_db()
+        quiet_sensor.refresh_from_db()
         self.actuator.refresh_from_db()
         faulty.refresh_from_db()
         command.refresh_from_db()
         self.assertEqual(sensor.status, Sensor.Status.OFFLINE)
+        self.assertEqual(quiet_sensor.status, Sensor.Status.ONLINE)
         self.assertEqual(self.actuator.status, Actuator.Status.OFFLINE)
         self.assertEqual(faulty.status, Actuator.Status.FAULTY)
         self.assertEqual(command.stop_reason, ActuatorCommand.StopReason.CONNECTION_LOST)

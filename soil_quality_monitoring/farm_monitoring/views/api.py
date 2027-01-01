@@ -18,7 +18,8 @@ def get_active_sensors(request):
     if not has_valid_api_key(request):
         return JsonResponse({"error": "Unauthorized device"}, status=403)
 
-    sensors = Sensor.objects.filter(is_active=True, archived=False).select_related('sector')
+    sensors = (Sensor.objects.filter(is_active=True, archived=False)
+               .exclude(status=Sensor.Status.STORAGE).select_related('sector'))
     if not sensors:
         return JsonResponse({"message": "There are no sensors yet"}, status=404)
     data = []

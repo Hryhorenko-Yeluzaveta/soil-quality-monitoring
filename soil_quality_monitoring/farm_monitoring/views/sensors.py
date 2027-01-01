@@ -1,10 +1,14 @@
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseRedirect
-from django.urls import reverse_lazy
-from django.views.generic import ListView, CreateView, UpdateView, DeleteView
+from django.shortcuts import redirect
+from django.urls import reverse, reverse_lazy
+from django.utils import timezone
+from django.views.generic import ListView, CreateView, UpdateView, DeleteView, View
 from farm_monitoring.forms import SensorCreateForm, SensorUpdateForm
 from farm_monitoring.mixins import AdminRequiredMixin
 from farm_monitoring.models import Sensor
+from farm_monitoring.services.storage import bring_back_from_storage, put_into_storage, storage_message
 from farm_monitoring.views.sectors import get_annotated_sectors
 
 
@@ -79,3 +83,48 @@ class SensorDeleteView(AdminRequiredMixin, DeleteView):
         self.object.is_active = False
         self.object.save()
         return HttpResponseRedirect(success_url)
+
+
+class SensorStorageView(AdminRequiredMixin, View):
+    def post(self, request, pk=None):
+        sensors = Sensor.objects.filter(archived=False)
+        if pk is not None:
+            sensors = sensors.filter(pk=pk)
+        elif request.POST.get('type'):
+            sensors = sensors.filter(type=request.POST['type'])
+
+        action = request.POST.get('action')
+        if action == 'store':
+            count = put_into_storage(sensors)
+        else:
+            count = bring_back_from_storage(sensors)
+        messages.success(request, storage_message(action, count, 'сенсорів'))
+
+        url = reverse('sensors')
+        if request.POST.get('type'):
+            url += '?type=' + request.POST['type']
+        return redirect(url)
+
+
+class SensorRepairView(AdminRequiredMixin, View):
+    def post(self, request, pk):
+        sensor = Sensor.objects.filter(pk=pk, archived=False, status=Sensor.Status.FAULTY).first()
+        if sensor is not None:
+            sensor.status = Sensor.Status.OFFLINE
+            sensor.fault_reason = ''
+            sensor.save(update_fields=['status', 'fault_reason'])
+            messages.success(request, f"Сенсор {sensor} повернуто в роботу. "
+                                      f"Він стане активним після наступного вимірювання.")
+        return redirect(request.META.get('HTTP_REFERER') or reverse('sensors'))
+
+
+class SensorCalibrationView(AdminRequiredMixin, View):
+    def post(self, request, pk=None):
+        sensors = Sensor.objects.filter(archived=False, type__in=Sensor.CALIBRATION_DAYS)
+        if pk is not None:
+            sensors = sensors.filter(pk=pk)
+        elif request.POST.get('type'):
+            sensors = sensors.filter(type=request.POST['type'])
+        count = sensors.exclude(status=Sensor.Status.STORAGE).update(calibrated_at=timezone.localdate())
+        messages.success(request, f"Відкалібровано сьогодні: {count} сенсорів.")
+        return redirect(request.META.get('HTTP_REFERER') or reverse('sensors'))

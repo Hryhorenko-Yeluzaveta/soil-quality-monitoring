@@ -7,6 +7,8 @@ from django.test import TestCase, override_settings
 from actuators.models import ActuatorCommand
 from actuators.services import ActuatorError, handle_status, start_actuator, stop_actuator
 from actuators.tests.utils import create_actuator
+from farm_monitoring.models import Measurement
+from farm_monitoring.tests.utils import create_sector, create_sensor
 
 STATUS_TOPIC = 'farm/actuators/AC-1/status'
 
@@ -52,6 +54,15 @@ class ActuatorExchangeTest(TestCase):
         self.actuator.status = 'OFFLINE'
         self.actuator.save()
         with self.assertRaises(ActuatorError):
+            start_actuator(self.actuator, duration=10)
+        publish.assert_not_called()
+
+    def test_frost_blocks_start(self, publish):
+        sector = create_sector()
+        self.actuator.sector = sector
+        self.actuator.save()
+        Measurement.objects.create(sensor=create_sensor(sector=sector), value=3)
+        with self.assertRaisesMessage(ActuatorError, 'Температура ґрунту 3.0 °C'):
             start_actuator(self.actuator, duration=10)
         publish.assert_not_called()
 

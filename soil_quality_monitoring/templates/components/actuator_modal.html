@@ -29,6 +29,14 @@
                 </div>
             </div>
 
+            <div id="am-link" class="actuator-link" style="display: none;">
+                <i class="ri-flask-line"></i>
+                <span id="am-link-text"></span>
+                <button type="button" id="am-link-open" class="actuator-link-btn">Відкрити</button>
+            </div>
+
+            <p id="am-advice" class="actuator-advice" style="display: none;"></p>
+
             <p id="am-running" class="actuator-running"></p>
 
             {% if user.can_control_actuators %}

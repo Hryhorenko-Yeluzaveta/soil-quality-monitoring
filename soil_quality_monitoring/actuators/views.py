@@ -3,14 +3,16 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView, View
 
 from actuators.forms import ActuatorForm
-from actuators.models import Actuator
-from actuators.services import ActuatorError, start_actuator, stop_actuator
+from actuators.models import Actuator, ActuatorCommand
+from actuators.services import (ActuatorError, humidity_too_high, latest_value, start_actuator, start_fertilizing,
+                                stop_actuator)
 from farm_monitoring.mixins import AdminRequiredMixin
+from farm_monitoring.services.storage import bring_back_from_storage, put_into_storage, storage_message
 from farm_monitoring.views.api import has_valid_api_key
 from farm_monitoring.views.sectors import get_annotated_sectors
 
@@ -21,7 +23,7 @@ class ActuatorListView(LoginRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        queryset = Actuator.objects.filter(archived=False).select_related('sector__crop').order_by('pk')
+        queryset = Actuator.objects.filter(archived=False).select_related('sector__crop', 'valve').order_by('pk')
 
         selected_type = self.request.GET.get('type')
         if selected_type:
@@ -79,6 +81,9 @@ class ActuatorDeleteView(AdminRequiredMixin, DeleteView):
     def form_valid(self, form):
         if self.object.active_command:
             messages.error(self.request, "Актуатор зараз працює. Зупиніть його перед видаленням.")
+        elif self.object.doser:
+            messages.error(self.request, f"На клапані встановлено дозатор {self.object.doser}. "
+                                         f"Спочатку видаліть його або перенесіть на інший клапан.")
         else:
             self.object.archived = True
             self.object.mode = Actuator.Mode.MANUAL
@@ -96,11 +101,36 @@ class ActuatorRepairView(AdminRequiredMixin, View):
         return redirect('actuators')
 
 
+class ActuatorStorageView(AdminRequiredMixin, View):
+    def post(self, request, pk=None):
+        actuators = Actuator.objects.filter(archived=False)
+        if pk is not None:
+            actuators = actuators.filter(pk=pk)
+        elif request.POST.get('type'):
+            actuators = actuators.filter(type=request.POST['type'])
+
+        action = request.POST.get('action')
+        if action == 'store':
+            busy = Actuator.objects.filter(commands__status__in=[ActuatorCommand.Status.PENDING,
+                                                                  ActuatorCommand.Status.RUNNING])
+            count = put_into_storage(actuators.exclude(pk__in=busy))
+            if actuators.filter(pk__in=busy).exists():
+                messages.warning(request, "Працюючі актуатори пропущено: спочатку зупиніть їх.")
+        else:
+            count = bring_back_from_storage(actuators)
+        messages.success(request, storage_message(action, count, 'актуаторів'))
+
+        url = reverse('actuators')
+        if request.POST.get('type'):
+            url += '?type=' + request.POST['type']
+        return redirect(url)
+
+
 def api_actuators(request):
     if not has_valid_api_key(request):
         return JsonResponse({"error": "Unauthorized device"}, status=403)
 
-    actuators = Actuator.objects.filter(archived=False, sector__isnull=False)
+    actuators = Actuator.objects.filter(archived=False, sector__isnull=False).exclude(status=Actuator.Status.STORAGE)
     data = [
         {
             'serial_number': a.serial_number,
@@ -108,8 +138,9 @@ def api_actuators(request):
             'sector': a.sector_id,
             'offset_x': a.offset_x,
             'offset_y': a.offset_y,
+            'valve': a.valve.serial_number if a.valve else None,
         }
-        for a in actuators
+        for a in actuators.select_related('valve')
     ]
     return JsonResponse({'actuators': data})
 
@@ -135,8 +166,21 @@ def command_to_dict(command):
     }
 
 
+def nitrogen_advice(doser):
+    sensor = doser.zone_sensor()
+    value = latest_value(sensor)
+    crop = doser.sector.crop
+    if value is None or crop is None:
+        return ''
+    low = crop.get_norm(sensor.type)[0]
+    if value < low:
+        return f"Азот у зоні {value:.0f} мг/кг — нижче норми {low:g}. Рекомендовано внести добрива."
+    return ''
+
+
 def actuator_to_dict(actuator):
     active = actuator.active_command
+    doser = actuator.doser if actuator.type == Actuator.Type.IRRIGATION else None
     if actuator.status != Actuator.Status.ONLINE:
         state = 'offline'
     elif active:
@@ -162,6 +206,9 @@ def actuator_to_dict(actuator):
         'active_command': command_to_dict(active) if active else None,
         'stopping': bool(active and active.stop_reason),
         'commands': [command_to_dict(c) for c in actuator.commands.select_related('user')[:5]],
+        'valve_id': actuator.valve_id,
+        'doser_id': doser.pk if doser else None,
+        'advice': nitrogen_advice(actuator) if actuator.type == Actuator.Type.FERTILIZING else '',
     }
 
 
@@ -196,7 +243,14 @@ def start_view(request, pk):
         return JsonResponse({'error': "Актуатор працює в автоматичному режимі. Підтвердіть запуск."}, status=400)
 
     try:
-        start_actuator(actuator, duration, user=request.user)
+        if actuator.type == Actuator.Type.FERTILIZING:
+            warning = humidity_too_high(actuator)
+            if warning and request.POST.get('confirm_humidity') != 'true':
+                return JsonResponse({'confirm': f"{warning} Разом з добривами ґрунт отримає ще воду. Запустити?"},
+                                    status=409)
+            start_fertilizing(actuator, duration, user=request.user)
+        else:
+            start_actuator(actuator, duration, user=request.user)
     except ActuatorError as e:
         return JsonResponse({'error': str(e)}, status=400)
     return JsonResponse({'actuator': actuator_to_dict(actuator)})

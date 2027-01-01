@@ -33,6 +33,28 @@ class Actuator(Device):
         help_text="л/хв: води для поливу або розчину добрив (з паспорта пристрою)",
         verbose_name="Витрата за хвилину"
     )
+    valve = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='dosers',
+        limit_choices_to={'type': 'IRRIGATION', 'archived': False},
+        help_text="Дозатор подає розчин у лінію поливу цього клапана",
+        verbose_name="Встановлено на клапані"
+    )
+
+    def save(self, *args, **kwargs):
+        if self.type == self.Type.FERTILIZING and self.valve is not None:
+            self.sector = self.valve.sector
+            self.offset_x, self.offset_y = self.valve.offset_x, self.valve.offset_y
+        super().save(*args, **kwargs)
+        if self.type == self.Type.IRRIGATION and self.pk:
+            self.dosers.update(sector=self.sector, offset_x=self.offset_x, offset_y=self.offset_y)
+
+    @property
+    def doser(self):
+        return self.dosers.filter(archived=False).first()
 
     @property
     def required_sensor_type(self):
@@ -50,7 +72,7 @@ class Actuator(Device):
 
         sensors = Sensor.objects.filter(
             sector=self.sector_id, type=self.required_sensor_type, is_active=True, archived=False,
-        )
+        ).exclude(status__in=[Sensor.Status.STORAGE, Sensor.Status.FAULTY])
         return min(sensors, key=distance, default=None)
 
     @property
@@ -84,6 +106,9 @@ class ActuatorCommand(models.Model):
         NO_ACK = 'NO_ACK', 'Пристрій не підтвердив команду'
         CONNECTION_LOST = 'CONNECTION_LOST', "Втрачено зв'язок"
         INTERRUPTED = 'INTERRUPTED', "Пристрій перервав роботу"
+        FROST = 'FROST', 'Заморозки'
+        VALVE_STOPPED = 'VALVE_STOPPED', 'Полив зупинено'
+        SENSOR_FAULTY = 'SENSOR_FAULTY', 'Сенсор несправний'
 
     actuator = models.ForeignKey(
         Actuator,
@@ -119,6 +144,7 @@ class ActuatorCommand(models.Model):
         verbose_name="Культура"
     )
     start_value = models.FloatField(null=True, blank=True, verbose_name="Показник на початку")
+    with_fertilizer = models.BooleanField(default=False, verbose_name="Полив для внесення добрив")
     duration = models.PositiveIntegerField(
         help_text="у хвилинах",
         validators=[MinValueValidator(1)],

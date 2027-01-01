@@ -29,6 +29,11 @@ urlpatterns = [
     path('sensors/create', sensors.SensorCreateView.as_view()),
     path('sensors/update/<int:pk>', sensors.SensorUpdateView.as_view(), name='sensor_update'),
     path('sensors/delete/<int:pk>', sensors.SensorDeleteView.as_view(), name='sensor_delete'),
+    path('sensors/storage', sensors.SensorStorageView.as_view(), name='sensor_storage_all'),
+    path('sensors/storage/<int:pk>', sensors.SensorStorageView.as_view(), name='sensor_storage'),
+    path('sensors/repair/<int:pk>', sensors.SensorRepairView.as_view(), name='sensor_repair'),
+    path('sensors/calibration', sensors.SensorCalibrationView.as_view(), name='sensor_calibration_all'),
+    path('sensors/calibration/<int:pk>', sensors.SensorCalibrationView.as_view(), name='sensor_calibration'),
     # Sector urls
     path('sectors/create', sectors.SectorCreateView.as_view(), name="sector_create"),
     path('sectors/update/<int:pk>', sectors.SectorUpdateView.as_view(), name="sector_update"),

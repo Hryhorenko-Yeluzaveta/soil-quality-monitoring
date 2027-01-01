@@ -37,7 +37,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function drawMarkers() {
         canvas.querySelectorAll('.actuator-pin').forEach(pin => pin.remove());
-        actuators.forEach(a => {
+        actuators.filter(a => !a.valve_id).forEach(a => {
             const pin = document.createElement('div');
             pin.className = 'actuator-pin ' + a.state;
             pin.style.left = a.x + '%';
@@ -46,6 +46,16 @@ document.addEventListener('DOMContentLoaded', function () {
             const icon = document.createElement('i');
             icon.className = ICONS[a.type];
             pin.appendChild(icon);
+            const doser = byId(a.doser_id);
+            if (doser) {
+                const badge = document.createElement('span');
+                badge.className = 'doser-badge ' + doser.state;
+                badge.title = `${doser.serial} — ${stateText(doser)}`;
+                badge.innerHTML = '<i class="ri-flask-line"></i>';
+                badge.addEventListener('click', e => { e.stopPropagation(); openModal(doser.id); });
+                pin.appendChild(badge);
+                pin.title += ` · дозатор ${doser.serial}`;
+            }
             pin.addEventListener('click', e => { e.stopPropagation(); openModal(a.id); });
             canvas.appendChild(pin);
         });
@@ -124,12 +134,27 @@ document.addEventListener('DOMContentLoaded', function () {
                 hint.textContent = 'Актуатор несправний. Після ремонту адміністратор поверне його в роботу на сторінці «Актуатори».';
             } else if (a.state === 'offline' && !command) {
                 hint.textContent = "Актуатор не на зв'язку, запустити його зараз не можна.";
+            } else if (a.valve_id) {
+                hint.textContent = `Від 1 до ${a.max_duration} хв. Разом із дозатором увімкнеться полив цієї зони, якщо він зараз не працює.`;
             } else if (a.mode === 'AUTOMATIC') {
                 hint.textContent = 'Актуатор працює в автоматичному режимі: ручний запуск треба буде підтвердити.';
             } else {
                 hint.textContent = `Від 1 до ${a.max_duration} хв.`;
             }
         }
+
+        const linked = byId(a.valve_id || a.doser_id);
+        const link = document.getElementById('am-link');
+        link.style.display = linked ? '' : 'none';
+        if (linked) {
+            const role = a.valve_id ? 'Встановлено на клапані' : 'Дозатор добрив';
+            document.getElementById('am-link-text').textContent = `${role}: ${linked.serial} · ${stateText(linked)}`;
+            document.getElementById('am-link-open').onclick = () => openModal(linked.id);
+        }
+
+        const advice = document.getElementById('am-advice');
+        advice.textContent = a.advice;
+        advice.style.display = a.advice ? '' : 'none';
 
         renderCommands(a.commands);
     }
@@ -170,9 +195,10 @@ document.addEventListener('DOMContentLoaded', function () {
         overlay.classList.remove('active');
     }
 
-    async function sendCommand(action) {
+    async function sendCommand(action, confirmHumidity = false) {
         const a = byId(openId);
         const body = new FormData();
+        if (confirmHumidity) body.append('confirm_humidity', 'true');
         if (action === 'start') {
             if (a.mode === 'AUTOMATIC' && !confirm(`${a.serial} працює в автоматичному режимі. Запустити вручну?`)) {
                 return;
@@ -190,6 +216,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 headers: {'X-CSRFToken': overlay.querySelector('[name=csrfmiddlewaretoken]').value},
             });
             const data = await response.json();
+            if (response.status === 409 && data.confirm) {
+                if (confirm(data.confirm)) return sendCommand(action, true);
+                startBtn.disabled = stopBtn.disabled = false;
+                return;
+            }
             if (!response.ok) showError(data.error);
         } catch (error) {
             showError("Немає зв'язку із сервером.");

@@ -93,26 +93,43 @@
 
                     const data = await response.json();
                     const critical = [];
+                    const calibration = [];
+                    const faulty = [];
                     (data.sectors || []).forEach(sector => {
                         sector.sensors_info.forEach(sensor => {
                             if (sensor.is_critical) {
                                 critical.push({
-                                    serial: sensor.serial,
+                                    key: sensor.serial,
                                     text: `${sensor.serial} (${sensor.type}: ${sensor.latest_value} ${sensor.unit})`,
                                 });
+                            }
+                            if (sensor.is_faulty) {
+                                faulty.push({key: 'faulty:' + sensor.serial, text: `${sensor.serial} (${sensor.fault_reason})`});
+                            }
+                            if (sensor.calibration_overdue) {
+                                calibration.push({key: 'calibration:' + sensor.serial, text: sensor.serial});
                             }
                         });
                     });
 
                     const shown = alreadyShown();
-                    const fresh = critical.filter(sensor => !shown.includes(sensor.serial));
-                    sessionStorage.setItem('criticalShown', JSON.stringify(critical.map(sensor => sensor.serial)));
+                    const isFresh = item => !shown.includes(item.key);
+                    const freshCritical = critical.filter(isFresh);
+                    const freshCalibration = calibration.filter(isFresh);
+                    const freshFaulty = faulty.filter(isFresh);
+                    sessionStorage.setItem('criticalShown',
+                        JSON.stringify([...critical, ...faulty, ...calibration].map(item => item.key)));
 
-                    if (fresh.length > 0) {
-                        const listed = fresh.slice(0, 5).map(sensor => sensor.text).join(', ');
-                        const more = fresh.length > 5 ? ` і ще ${fresh.length - 5}` : '';
-                        showToast(`Поза нормою: ${listed}${more}!`);
-                    } else if (critical.length === 0) {
+                    const listOf = items => items.slice(0, 5).map(item => item.text).join(', ')
+                        + (items.length > 5 ? ` і ще ${items.length - 5}` : '');
+                    const parts = [];
+                    if (freshCritical.length > 0) parts.push(`Поза нормою: ${listOf(freshCritical)}!`);
+                    if (freshFaulty.length > 0) parts.push(`Несправні сенсори, перевірте: ${listOf(freshFaulty)}.`);
+                    if (freshCalibration.length > 0) parts.push(`Час калібрувати: ${listOf(freshCalibration)}.`);
+
+                    if (parts.length > 0) {
+                        showToast(parts.join(' '));
+                    } else if (critical.length === 0 && faulty.length === 0 && calibration.length === 0) {
                         toast.classList.remove('show');
                     }
                 } catch (error) {
